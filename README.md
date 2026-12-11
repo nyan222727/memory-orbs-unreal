@@ -15,4 +15,4 @@
 
 ## 素材放哪裡
 
-Unreal 資產和 3DGS 大檔依 [`.gitattributes`](.gitattributes) 的設定走 Git LFS；暫存和快取由 [`.gitignore`](.gitignore) 排除。原始掃描、備份和重複匯出不用整包上傳。如果有一大包素材要另外共用，在群組確認放哪裡、大家用哪一版就好。
+Unreal 資產和 3DGS 大檔依 [`.gitattributes`](.gitattributes) 的設定走 Git LFS；暫存和快取由 [`.gitignore`](.gitignore) 排除。
