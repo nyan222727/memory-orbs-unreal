@@ -1,0 +1,30 @@
+# Unreal-generated caches and local editor data (including plugins)
+[Dd]erivedDataCache/
+[Ii]ntermediate/
+[Ss]aved/
+
+# Project build outputs; keep precompiled third-party plugin binaries.
+/[Bb]inaries/
+/*/[Bb]inaries/
+
+# Generated IDE files and local editor settings
+.vs/
+.idea/
+.vscode/
+*.sln
+*.suo
+*.user
+*.userprefs
+*.xcodeproj/
+*.xcworkspace/
+*.VC.db
+*.VC.opendb
+
+# OS noise and local secrets / MCP settings
+.DS_Store
+Thumbs.db
+Desktop.ini
+.env
+.env.*
+!.env.example
+.mcp.json
