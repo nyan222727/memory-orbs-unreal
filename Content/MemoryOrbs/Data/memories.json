@@ -1,0 +1,33 @@
+{
+  "base": {
+    "name": "失憶（初始場景）",
+    "time": 17.0,
+    "weather": "Overcast",
+    "brightness": 0.8,
+    "color_temp": 7500,
+    "saturation": 0.35,
+    "sound": "none"
+  },
+  "orbs": [
+    {
+      "id": "01",
+      "name": "測試A：放學後的夕陽",
+      "time": 17.8,
+      "weather": "Partly_Cloudy",
+      "brightness": 1.0,
+      "color_temp": 3800,
+      "saturation": 1.2,
+      "sound": "/Game/StarterContent/Audio/Starter_Birds01"
+    },
+    {
+      "id": "02",
+      "name": "測試B：雨夜",
+      "time": 21.0,
+      "weather": "Rain",
+      "brightness": 0.8,
+      "color_temp": 9500,
+      "saturation": 0.7,
+      "sound": "/Game/StarterContent/Audio/Starter_Wind05"
+    }
+  ]
+}
