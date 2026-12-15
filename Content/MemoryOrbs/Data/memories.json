@@ -8,26 +8,239 @@
     "saturation": 0.35,
     "sound": "none"
   },
+  "awake": {
+    "name": "清醒",
+    "weather": "Clear_Skies",
+    "brightness": 1.0,
+    "color_temp": 6500,
+    "saturation": 1.0,
+    "sound": "none"
+  },
   "orbs": [
     {
-      "id": "01",
-      "name": "測試A：放學後的夕陽",
-      "time": 17.8,
+      "id": "Y01",
+      "name": "睡著後的兩萬人",
+      "rim": "B",
+      "note": "因為身體的緣故，我很長一段時間都待在家裡。直到有一天，朋友問我要不要試著當 VTuber。\n那天為了兩萬訂閱，我連續直播了將近 24 小時，最後還是撐不住睡著了。\n醒來後才發現，台灣的粉絲在 Discord 開著我的訂閱人數，陪我等到了兩萬。",
       "weather": "Partly_Cloudy",
-      "brightness": 1.0,
-      "color_temp": 3800,
-      "saturation": 1.2,
+      "brightness": 0.9,
+      "color_temp": 5200,
+      "saturation": 1.05
+    },
+    {
+      "id": "P02",
+      "name": "還沒準備好的演出",
+      "note": "我原本打算練習兩年小提琴再上台表演。\n但那天，我穿著卡芙卡的衣服，手裡拿著只學了兩個月的小提琴，站在活動會場的門口。\n主持人已經開始念我的名字了。",
+      "weather": "Overcast",
+      "brightness": 0.6,
+      "color_temp": 8200,
+      "saturation": 0.8
+    },
+    {
+      "id": "B03",
+      "name": "再次遇見離開的牠",
+      "rim": "Y",
+      "note": "今年，我養了很久的貓離開了。\n後來在製作虛擬場景的時候，我突然想到，可以把牠也放進去。\n不用安排什麼特別的互動，就讓牠偶爾從我身邊經過，想去哪裡就去哪裡。",
+      "weather": "Rain_Light",
+      "brightness": 0.85,
+      "color_temp": 5800,
+      "saturation": 0.85,
       "sound": "/Game/StarterContent/Audio/Starter_Birds01"
     },
     {
-      "id": "02",
-      "name": "測試B：雨夜",
-      "time": 21.0,
-      "weather": "Rain",
+      "id": "Y04",
+      "name": "八月的流星雨",
+      "rim": "B",
+      "note": "八月的某個晚上，我躺在地上等著流星雨。\n原本以為會有很多流星，結果一分鐘能看到三顆就已經很多了。\n等待的時間裡，我開始注意旁邊的樹、遠方的燈，還有一些很久沒有想起的事情。",
+      "weather": "Clear_Skies",
+      "brightness": 0.5,
+      "color_temp": 9000,
+      "saturation": 0.9,
+      "sound": "/Game/StarterContent/Audio/Starter_Wind06"
+    },
+    {
+      "id": "Y05",
+      "name": "飲水思源旁的高塔",
+      "note": "國中時，我畫了一張充滿機械、高塔和人臉的畫。高中時，又在上面補了幾朵花。\n上了交大以後，我經過飲水思源旁的水池，突然覺得，如果那座塔真的存在，應該就會長在這裡吧。",
+      "weather": "Partly_Cloudy",
+      "brightness": 1.0,
+      "color_temp": 5600,
+      "saturation": 1.5,
+      "sound": "/Game/StarterContent/Audio/Starter_Birds01"
+    },
+    {
+      "id": "Y06",
+      "name": "第一次成為喜歡的角色",
+      "rim": "B",
+      "note": "桌上散落著剪下來的假髮，離子夾還沒冷，瀏海也被我剪得有點太短。\n但當我第一次穿好整套衣服，站在鏡子前面時，卻忍不住一直看著自己。\n那天晚上，我拖了很久才卸妝。",
+      "weather": "Cloudy",
+      "brightness": 0.85,
+      "color_temp": 4600,
+      "saturation": 1.2
+    },
+    {
+      "id": "Y07",
+      "name": "畫不出來的那張臉",
+      "note": "高中時，我很喜歡用一支筆畫各式各樣的人物。\n但有一段時間，不管怎麼畫，都覺得自己卡在同一個地方。\n直到第一次接觸雕塑，我才發現，原來那張一直畫不好的臉，還可以從其他角度去認識。",
+      "weather": "Cloudy",
+      "brightness": 0.95,
+      "color_temp": 5400,
+      "saturation": 1.1
+    },
+    {
+      "id": "B08",
+      "name": "沒有寄出的交換申請",
+      "rim": "P",
+      "type": "ending",
+      "item": "plane",
+      "note": "那陣子，我每天都在看早稻田大學和電氣通信大學的交換心得。\n查了宿舍、交通、生活費，連附近的便利商店都在 Google Maps 上看過了。\n最後，我卻讓申請期限就這麼過去了。",
+      "weather": "Overcast",
+      "brightness": 0.75,
+      "color_temp": 8800,
+      "saturation": 0.65
+    },
+    {
+      "id": "Y09",
+      "name": "寫給自己的第一首歌",
+      "note": "數音社下課回來後，我打開 FL Studio，試著把腦袋裡一直重複的旋律放進鋼琴捲軸。\n只有短短八個小節。\n我戴著耳機，讓它循環播放了一整個晚上。",
+      "weather": "Clear_Skies",
       "brightness": 0.8,
+      "color_temp": 4200,
+      "saturation": 1.3,
+      "sound": "/Game/StarterContent/Audio/Starter_Music01"
+    },
+    {
+      "id": "Y10",
+      "name": "第三個留言",
+      "note": "老師要求每個人評論左邊、右邊同學的作品，再自由選一件自己喜歡的作品。\n那天晚上，我打開作業頁面。\n我的作品底下有三則留言。",
+      "weather": "Partly_Cloudy",
+      "brightness": 1.0,
+      "color_temp": 4800,
+      "saturation": 1.25
+    },
+    {
+      "id": "B11",
+      "name": "沒有加入的聚餐",
+      "rim": "P",
+      "note": "LINE 群組裡，大家正在討論晚上要去哪裡吃飯。\n我打了一句「我也可以去嗎」，看著輸入框很久，最後還是刪掉了。\n晚上十點，他們傳了一張合照。",
+      "weather": "Rain",
+      "brightness": 0.6,
       "color_temp": 9500,
-      "saturation": 0.7,
+      "saturation": 0.45,
       "sound": "/Game/StarterContent/Audio/Starter_Wind05"
+    },
+    {
+      "id": "Y12",
+      "name": "凌晨三點的教室",
+      "rim": "B",
+      "note": "凌晨三點，教室裡只剩下我們幾個人。\n桌上堆著便利商店的咖啡、吃了一半的飯糰，還有不知道是誰留下來的充電線。\n那時候大家都說，做完這次就再也不要熬夜了。",
+      "weather": "Cloudy",
+      "brightness": 0.55,
+      "color_temp": 4000,
+      "saturation": 0.95
+    },
+    {
+      "id": "Y13",
+      "name": "第一次擁有自己的房間",
+      "rim": "B",
+      "note": "從 591 上找了好幾個星期，終於租到了自己的房間。\n搬進去的第一天，我坐在還沒拆開的紙箱旁邊，聽著冰箱運轉的聲音。\n沒有人問我幾點回家，也沒有人問我吃飯了沒有。",
+      "weather": "Partly_Cloudy",
+      "brightness": 0.8,
+      "color_temp": 4400,
+      "saturation": 1.0
+    },
+    {
+      "id": "Y14",
+      "name": "鏡頭另一側的人",
+      "note": "走秀結束後，大家只有十五分鐘可以自由拍照。\n我帶著你走到會場後面的白牆，請你擺了幾個不同的姿勢。\n後來整理照片時，我最喜歡的，卻是你還沒準備好就笑出來的那一張。",
+      "weather": "Clear_Skies",
+      "brightness": 1.0,
+      "color_temp": 5000,
+      "saturation": 1.3
+    },
+    {
+      "id": "Y15",
+      "name": "那盞紙做的燈",
+      "note": "老師發了一顆燈泡和一條電線，要我們用白紙做一盞燈。\n原本只是為了交作業。\n可是當我關掉房間的大燈，看著那些細碎的光影落在牆上，突然很想把它送給一個人。",
+      "weather": "Clear_Skies",
+      "brightness": 0.6,
+      "color_temp": 3000,
+      "saturation": 1.1
+    },
+    {
+      "id": "Y16",
+      "name": "那個沒有去過的車站",
+      "type": "ending",
+      "item": "train",
+      "note": "深夜趕著工作的時候，我總會在電腦旁開著台東多良車站的即時影像。\n偶爾抬起頭，看看遠方的太平洋，等著下一班火車經過。\n明明一次都沒有去過，卻對那片風景有種說不出的熟悉感。\n有一天，我想親自去那裡看看。",
+      "weather": "Clear_Skies",
+      "brightness": 1.0,
+      "color_temp": 6000,
+      "saturation": 1.35,
+      "sound": "/Game/StarterContent/Audio/Starter_Wind06"
+    },
+    {
+      "id": "B17",
+      "name": "幾秒鐘的差距",
+      "rim": "P",
+      "note": "那首歌，我花了一個星期才把和弦跟鼓組調整到自己滿意的樣子。\n朋友在旁邊輸入了幾行文字，幾秒鐘後，電腦就播放出了一首比我完整許多的歌。\n那天回去以後，我沒有再打開 FL Studio。",
+      "weather": "Foggy",
+      "brightness": 0.6,
+      "color_temp": 8600,
+      "saturation": 0.35
+    },
+    {
+      "id": "Y18",
+      "name": "一直抖動的小球",
+      "note": "我們用膠帶固定手機，在桌上貼好軌跡紙，再用一點黏土固定小球。\n花了一整個下午，一格一格地拍。\n結果播放的時候才發現，不知道誰撞到了桌子，整個世界都在抖。\n我們笑到連重新拍攝的力氣都沒有了。",
+      "weather": "Partly_Cloudy",
+      "brightness": 1.0,
+      "color_temp": 5200,
+      "saturation": 1.45,
+      "sound": "/Game/StarterContent/Audio/Starter_Birds01"
+    },
+    {
+      "id": "P19",
+      "name": "兩個自己",
+      "note": "我在 Photoshop 裡複製了一個圖層，調整眼睛、臉型、鼻子，補上妝容和光影。\n修完之後，我反覆點著圖層旁邊的小眼睛。\n一下是原本的自己，一下是理想中的自己。\n我不知道該留下哪一個。",
+      "weather": "Foggy",
+      "brightness": 0.65,
+      "color_temp": 7800,
+      "saturation": 0.7
+    },
+    {
+      "id": "B20",
+      "name": "未完成的資料夾",
+      "rim": "Y",
+      "note": "為了期末的自我介紹作業，我重新打開了大一時建立的資料夾。\n裡面有沒畫完的角色、只有八個小節的音樂，還有一份交換學生的申請文件。\n突然很想知道，那時候的我，如果把其中一件事情繼續做下去，現在會在哪裡。",
+      "weather": "Rain_Light",
+      "brightness": 0.8,
+      "color_temp": 7000,
+      "saturation": 0.75
+    },
+    {
+      "id": "X01",
+      "name": "地雷（待 haohao 填）",
+      "type": "landmine",
+      "main": "P",
+      "rim": "R",
+      "effect": "pixel"
+    },
+    {
+      "id": "X02",
+      "name": "地雷（待 haohao 填）",
+      "type": "landmine",
+      "main": "B",
+      "rim": "P",
+      "effect": "sketch"
+    },
+    {
+      "id": "X03",
+      "name": "地雷（待 haohao 填）",
+      "type": "landmine",
+      "main": "R",
+      "rim": "G",
+      "effect": "invert"
     }
   ]
 }
