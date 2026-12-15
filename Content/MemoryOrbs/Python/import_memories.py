@@ -1,6 +1,6 @@
 """memories.json -> DA_Base、DA_Awake、DA_Orb_B03…（BPDA_Memory 資料資產）
 改完 JSON 後：UE 選單 Tools > Execute Python Script > 選這個檔案。
-場景參數沒寫 = 這顆球不改變該項。任何一筆有錯，就整批不匯入。格式見 MemoryOrbs/接口格式.md。"""
+場景參數沒寫 = 這顆球不改變該項。任何一筆有錯，就整批不匯入。格式見 MemoryOrbs/記憶球參數格式.md。"""
 import json, os, re
 import unreal
 
@@ -113,7 +113,7 @@ def parse_orb(e, n, ids, errors):
         if e.get("effect") not in EFFECTS:
             errors.append("%s: landmine 要寫 effect：pixel、sketch 或 invert" % label)
         if v["ProvidedMask"]:
-            errors.append("%s: landmine 只套用畫面特效，不能寫場景參數" % label)
+            errors.append("%s: landmine 不能寫場景參數" % label)
         v["Effect"] = EFFECTS.get(e.get("effect"), 0)
     elif "effect" in e:
         errors.append("%s: effect 只給 landmine 用" % label)
