@@ -1,0 +1,296 @@
+"""Editor preview for L_OrbStudy. The inherited Blueprints own proximity, E and scene changes."""
+import json
+import math
+import random
+import struct
+from pathlib import Path
+import unreal as ue
+
+ROOT = '/Game/MemoryOrbs/haohao'
+LEVELS = {'L_OrbStudy', 'L_OrbStudy_B08'}
+GAME = ue.GameplayStatics
+EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
+
+
+SOURCES = Path(__file__).parent / 'Sources'
+PREVIEW_SECONDS = 5.
+SCATTER_SECONDS = 2.8
+
+
+def smooth(x):
+    x = min(1., max(0., x))
+    return x * x * (3. - 2. * x)
+
+
+def campus_targets(world):
+    campus = GAME.get_actor_of_class(world, ue.GaussianSplatActor)
+    scan = campus.get_component_by_class(ue.GaussianSplatComponent).get_world_transform()
+    positions = json.loads((SOURCES / 'CampusTargets.json').read_text(encoding='ascii'))
+    return [scan.transform_location(ue.Vector(*p)) for p in positions]
+
+
+class LightPoints:
+    """The same instances travel from the shell to the miniature, then to the campus."""
+    def __init__(self, actor, asset, color, mini_scale):
+        source = SOURCES / (asset.get_name() + '.ply')
+        raw = source.read_bytes().split(b'end_header\n', 1)[1]
+        # Both study PLYs use the same 14-float layout and NanoGS axis conversion.
+        assert len(raw) == asset.get_splat_count() * 56
+        rng = random.Random(asset.get_splat_count())
+        self.points = []
+        self.focus = None
+        for i in rng.sample(range(asset.get_splat_count()), 256):
+            y, nz, x = struct.unpack_from('<3f', raw, i * 56)
+            target = ue.Vector(x, y, -nz) * (100. * mini_scale)
+            z = rng.uniform(-1., 1.)
+            a = rng.uniform(0., math.tau)
+            r = math.sqrt(1. - z*z)
+            shell = ue.Vector(r*math.cos(a), r*math.sin(a), z) * 41.
+            curl = ue.Vector(-shell.y, shell.x, 0.) * .4
+            delay = rng.uniform(0., .28)
+            self.points.append((shell, target - shell, curl, delay, rng.uniform(.012, .023)))
+        self.mesh = actor.call_method('AddComponentByClass', (
+            ue.InstancedStaticMeshComponent.static_class(), False, ue.Transform(), False))
+        self.mesh.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+        self.mesh.set_cast_shadow(False)
+        self.mesh.set_absolute(False, True, True)
+        self.mesh.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Sphere'))
+        mat = self.mesh.create_dynamic_material_instance(0, ue.load_asset(ROOT + '/Materials/M_OrbPoint'))
+        mat.set_vector_parameter_value('Color', ue.LinearColor(color.r, color.g, color.b, 1.))
+        mat.set_scalar_parameter_value('Glow', 4.)
+        self.mesh.set_visibility(False)
+
+    def gather(self, rotation, focus):
+        self.mesh.set_world_rotation(rotation, False, True)
+        if self.focus == focus:
+            return
+        self.focus = focus
+        fade = 1.28 * smooth((focus - .78) / .22)
+        transforms = []
+        for shell, delta, curl, delay, size in self.points:
+            t = smooth((focus - delay) / .72)
+            pos = shell + delta * t + curl * (4. * t * (1. - t))
+            # Leave the silhouette readable before the NanoGS detail takes over.
+            scale = size * (1. + .55 * t - fade)
+            transforms.append(ue.Transform(location=pos, scale=ue.Vector(scale, scale, scale)))
+        if self.mesh.get_instance_count():
+            self.mesh.batch_update_instances_transforms(0, transforms, False, True, True)
+        else:
+            self.mesh.add_instances(transforms, False)
+
+    def release(self, camera, targets):
+        # Freeze the release pose. Destinations are real scan samples, not a
+        # camera-attached sphere; turning during the transition cannot drag them.
+        eye = camera.get_camera_location()
+        view = camera.get_camera_rotation().quaternion()
+        local = self.mesh.get_world_transform()
+        visible = []
+        outside = []
+        for target in targets:
+            p = view.unrotate_vector(target - eye)
+            bucket = visible if abs(p.y) < p.x and abs(p.z) < .48 * p.x else outside
+            bucket.append(target)
+        rng = random.Random(len(visible))
+        rng.shuffle(visible)
+        rng.shuffle(outside)
+        self.paths = []
+        for i, (_, _, _, delay, size) in enumerate(self.points):
+            start = self.mesh.get_instance_transform(i).translation
+            pool = visible if i % 5 and visible else outside
+            target = pool[i % len(pool)]
+            end = local.inverse_transform_location(target)
+            distance = (target - eye).length()
+            bend = ue.Vector(0., rng.uniform(-110., 110.), rng.uniform(40., 140.))
+            arc = local.inverse_transform_direction(view.rotate_vector(bend))
+            self.paths.append((start, end - start, arc, delay, size, distance / 180.))
+
+    def scatter(self, age):
+        transforms = []
+        for start, delta, arc, delay, size, depth in self.paths:
+            elapsed = age - delay
+            t = smooth(elapsed / .56)
+            pos = start + delta * t + arc * (4. * t * (1. - t))
+            # Compensate for perspective and leave a short glint at the scan point.
+            scale = size * (1. + t * depth) * (1. - smooth((elapsed - .48) / .24))
+            transforms.append(ue.Transform(location=pos, scale=ue.Vector(scale, scale, scale)))
+        self.mesh.batch_update_instances_transforms(0, transforms, False, True, True)
+
+
+class Fragment:
+    def __init__(self, actor, targets):
+        self.actor = actor
+        self.memory = actor.get_editor_property('Memory')
+        self.number = str(self.memory.get_editor_property('OrbId'))[1:]
+        self.mesh = actor.get_editor_property('OrbMesh')
+        self.scale = self.mesh.get_world_scale()
+        # The shared construction script installs its own orb, dots and halo.
+        source = ue.load_asset(f'{ROOT}/Materials/MI_Orb_{self.number}')
+        self.material = self.mesh.create_dynamic_material_instance(0, source)
+        self.mini = None
+        asset = self.memory.get_editor_property('MiniSplat')
+        if asset and asset.get_name() in ('GS_B08_Plane', 'GS_Y16_Train'):
+            self.mini = actor.get_editor_property('Mini')
+            self.mini.set_absolute(False, True, True)
+            self.mini.set_splat_asset(None)
+            self.mini.splat_scale = .48
+            self.mini.set_hidden_in_game(False)
+            self.mini.set_visibility(True)
+            self.asset = asset
+            self.targets = targets
+            color = self.memory.get_editor_property('MainColor')
+            rim = self.memory.get_editor_property('RimColor')
+            mini_scale = self.memory.get_editor_property('MiniScale')
+            self.mini_size = ue.Vector(mini_scale, mini_scale, mini_scale)
+            self.lights = LightPoints(actor, asset, color, mini_scale)
+            self.material.set_vector_parameter_value('Body', ue.LinearColor(color.r,color.g,color.b,1.))
+            self.material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r,rim.g,rim.b,1.))
+            self.material.set_scalar_parameter_value('Start', -20.)
+        for layer in ('Dots', 'Glow'):
+            actor.get_editor_property(layer).set_hidden_in_game(True)
+        self.frames = []
+        if self.number == '01':
+            self.frames = [ue.load_asset(f'{ROOT}/Textures/T_Orb_01_{i}') for i in range(3)]
+        self.frame = 0
+        self.started = None
+        self.finished = False
+        self.selected = None
+
+    def show_mini(self, age):
+        eye = GAME.get_player_camera_manager(self.actor, 0).get_camera_location()
+        center = self.mesh.get_world_location()
+        distance = (center - eye).length()
+        if distance >= 320.:
+            self.lights.mesh.set_visibility(False)
+            self.mini.set_splat_asset(None)
+            return
+        look = ue.MathLibrary.find_look_at_rotation(eye, center)
+        rotation = ue.Rotator(0., look.pitch + (68. if self.number == '08' else 0.), look.yaw + 18.)
+        focus = 0.
+        if age is not None and not self.finished:
+            # Crossing the trigger once starts the clock, even for a stationary player.
+            proximity = smooth((225. - distance) / 75.)
+            focus = min(1., age / 1.15, (PREVIEW_SECONDS - age) / .7) * (.72 + .28 * proximity)
+        self.lights.gather(rotation, focus)
+        self.lights.mesh.set_visibility(True)
+        if focus >= .82:
+            self.mini.set_world_rotation(rotation, False, True)
+            self.mini.set_world_scale3d(self.mini_size)
+            self.mini.set_splat_asset(self.asset)
+        else:
+            self.mini.set_splat_asset(None)
+
+    def refresh_preview(self, receiver, count):
+        # The Blueprint changes weather/audio on overlap, not in its blend tick.
+        # Re-enter with zero options to restore them while keeping the E prompt.
+        pawn = GAME.get_player_pawn(self.actor, 0)
+        self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
+        receiver.set_editor_property('PreviewCount', count)
+        try:
+            self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
+        finally:
+            receiver.set_editor_property('PreviewCount', 0)
+
+    def update(self, now, receiver):
+        if self.selected is not None:
+            duration = SCATTER_SECONDS if self.mini else 1.65
+            t = min(1., (now - self.selected) / duration)
+            if t == 1.:
+                if self.mini:
+                    self.lights.mesh.set_visibility(False)
+                    self.lights.mesh.clear_instances()
+                self.mesh.set_visibility(False)
+                self.actor.set_actor_enable_collision(False)
+                return False
+            if self.mini:
+                self.lights.scatter(t)
+            else:
+                self.mesh.set_world_scale3d(self.scale * (1. + 3.5 * t * t))
+            return True
+
+        inside = self.actor.get_editor_property('bInside')
+        chosen = receiver.get_editor_property('IncomingMemory') == self.memory
+        if inside and self.started is None:
+            self.started = now
+            if not self.mini:
+                self.material.set_scalar_parameter_value('Start', now)
+            if not chosen:
+                self.refresh_preview(receiver, 1)
+        age = now - self.started if self.started is not None else None
+        if age is not None and not self.finished and not chosen and (not inside or age >= PREVIEW_SECONDS):
+            self.finished = True
+            self.material.set_scalar_parameter_value('Start', -20.)
+            if inside:
+                self.refresh_preview(receiver, 0)
+        if self.mini and not (chosen and self.lights.focus is not None):
+            self.show_mini(age)
+        if age is None:
+            return True
+        if not self.finished and not self.mini:
+            if self.frames:
+                frame = int(age > 1.8) + int(age > 2.45)
+                if frame != self.frame:
+                    self.material.set_texture_parameter_value('Fragment', self.frames[frame])
+                    self.frame = frame
+            elif self.number == '16':
+                self.material.set_scalar_parameter_value('Motion', (age - 2.5) * .135)
+            elif self.number == '03':
+                self.material.set_scalar_parameter_value('CatMotion', max(0., age - 2.5) * .36)
+        if chosen:
+            self.selected = now
+            if self.mini:
+                self.mini.set_splat_asset(None)
+                self.mesh.set_visibility(False)
+                self.lights.release(GAME.get_player_camera_manager(self.actor, 0), self.targets)
+            self.mesh.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+            self.material.set_scalar_parameter_value('Picked', now)
+        return True
+
+
+class Study:
+    def __init__(self):
+        self.world = None
+        self.fragments = []
+
+    def tick(self, delta):
+        world = EDITOR.get_game_world()
+        if world != self.world:
+            self.world = world
+            self.fragments.clear()
+            self.receiver = None
+            if not world or GAME.get_current_level_name(world) not in LEVELS:
+                return
+            cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
+            receiver_cls = ue.load_class(None, '/Game/MemoryOrbs/Blueprints/BP_MemoryReceiver.BP_MemoryReceiver_C')
+            self.receiver = GAME.get_actor_of_class(world, receiver_cls)
+            # Only the first entry gets a random bit. Later overlaps still enable E.
+            self.receiver.set_editor_property('PreviewCount', 0)
+            # The original level's night-light controller isn't in this study.
+            pp = self.receiver.get_component_by_class(ue.PostProcessComponent)
+            pp.add_or_update_blendable(ue.load_asset('/Game/MemoryOrbs/Materials/M_PP_NightLights_Ground'), 0.)
+            # The template's flying pawn also binds E to ascend.
+            pawn = GAME.get_player_pawn(world, 0)
+            if isinstance(pawn, ue.DefaultPawn):
+                # The story attaches the train ticket to the player's camera.
+                if not pawn.get_component_by_class(ue.CameraComponent):
+                    camera = pawn.call_method('AddComponentByClass', (
+                        ue.CameraComponent.static_class(), False, ue.Transform(), False))
+                    camera.use_pawn_control_rotation = True
+                    camera.set_constraint_aspect_ratio(False)
+                movement = pawn.get_movement_component()
+                movement.set_plane_constraint_normal(ue.Vector(0, 0, 1))
+                movement.set_plane_constraint_origin(pawn.get_actor_location())
+                movement.set_plane_constraint_enabled(True)
+                movement.max_speed = 225.
+            actors = GAME.get_all_actors_of_class(world, cls)
+            has_minis = any(a.get_editor_property('Memory').get_editor_property('MiniSplat') for a in actors)
+            targets = campus_targets(world) if has_minis else None
+            self.fragments = [Fragment(actor, targets) for actor in actors]
+        if self.fragments:
+            now = GAME.get_time_seconds(world)
+            for i in reversed(range(len(self.fragments))):
+                if not self.fragments[i].update(now, self.receiver):
+                    self.fragments.pop(i)
+
+
+study = Study()
+handle = ue.register_slate_post_tick_callback(study.tick)
