@@ -245,11 +245,26 @@ public sealed class DiaryPage : IDisposable {
 '@
 }
 
+# Only the displayed page loses words. The imported memory stays complete.
+$gaps = @{
+    Y01 = 'Discord'; P02 = '小提琴'; B03 = '貓'; Y04 = '八月'
+    Y05 = '機械'; Y06 = '鏡子'; Y07 = '雕塑'; B08 = @('早稻田', '電氣通信')
+    Y09 = '八個'; Y10 = '三則'; B11 = '合照'; Y12 = '飯糰'
+    Y13 = '冰箱'; Y14 = '白牆'; Y15 = '一個人'; Y16 = @('多良', '火車')
+    B17 = '和弦'; Y18 = '黏土'; P19 = '小眼睛'; B20 = '交換學生'
+}
+
 [void][IO.Directory]::CreateDirectory($output)
 $renderer = [DiaryPage]::new($fontFile)
 try {
     foreach ($memory in $memories) {
-        $renderer.Save($memory.id, $memory.name, $memory.note, (Join-Path $output "$($memory.id).png"))
+        $text = $memory.note
+        foreach ($word in $gaps[$memory.id]) {
+            if (!$text.Contains($word)) { throw "Missing clue in $($memory.id): $word" }
+            $blank = if ($word -eq '多良') { 'XX' } else { '＿＿' }
+            $text = $text.Replace($word, $blank)
+        }
+        $renderer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
     }
 } finally {
     $renderer.Dispose()
