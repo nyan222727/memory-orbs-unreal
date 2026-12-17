@@ -395,12 +395,28 @@ class Diary:
             GAME.set_game_paused(self.pawn, True)
 
 
-def scatter_memories(actors):
+def scatter_memories(actors, pawn):
     # The map's surveyed clearings are at least 538 cm apart. Keep both
     # 190 cm triggers plus the pawn radius clear even at maximum jitter.
     anchors = [actor.get_actor_location() for actor in actors]
+    # Reserve the two closest clearings in front of spawn for the demo.
+    spawn = pawn.get_actor_transform()
+    def local(point):
+        return spawn.inverse_transform_location(point)
+
+    ahead = [point for point in anchors if local(point).x > 0.]
+    front = sorted(ahead, key=lambda point: local(point).length())[:2]
+    front.sort(key=lambda point: local(point).y)
+    demo = dict(zip(('B08', 'Y16'), front))
+    for point in front:
+        anchors.remove(point)
     random.shuffle(anchors)
-    for actor, anchor in zip(actors, anchors):
+    for actor in actors:
+        orb_id = str(actor.get_editor_property('Memory').get_editor_property('OrbId'))
+        if orb_id in demo:
+            actor.set_actor_location(demo[orb_id], False, True)
+            continue
+        anchor = anchors.pop()
         angle = random.uniform(0., math.tau)
         radius = random.uniform(0., 25.)
         offset = ue.Vector(radius * math.cos(angle), radius * math.sin(angle),
@@ -448,7 +464,7 @@ class Study:
             self.diary = Diary(world, pawn)
             actors = GAME.get_all_actors_of_class(world, cls)
             if GAME.get_current_level_name(world) == 'L_OrbExplore':
-                scatter_memories(actors)
+                scatter_memories(actors, pawn)
             targets = campus_targets(world)
             self.fragments = [Fragment(actor, targets) for actor in actors]
         if world and self.receiver:
