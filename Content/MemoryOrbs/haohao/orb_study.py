@@ -68,13 +68,17 @@ class LightPoints:
         self.mesh.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Sphere'))
         mat = self.mesh.create_dynamic_material_instance(0, ue.load_asset(ROOT + '/Materials/M_OrbPoint'))
         mat.set_vector_parameter_value('Color', ue.LinearColor(color.r, color.g, color.b, 1.))
-        mat.set_scalar_parameter_value('Glow', 4.)
+        self.material = mat
+        self.strength = None
         self.mesh.set_visibility(False)
 
-    def gather(self, rotation, focus):
+    def gather(self, rotation, focus, strength):
         self.mesh.set_world_rotation(rotation, False, True)
-        if self.focus == focus:
+        if self.focus == focus and self.strength == strength:
             return
+        if self.strength != strength:
+            self.material.set_scalar_parameter_value('Glow', 4. * strength)
+            self.strength = strength
         self.focus = focus
         fade = 1.28 * smooth((focus - .53) / .4)
         transforms = []
@@ -82,7 +86,7 @@ class LightPoints:
             t = smooth((focus - delay) / .72)
             pos = shell + delta * t + curl * (4. * t * (1. - t))
             # Leave the silhouette readable before the NanoGS detail takes over.
-            scale = size * (1. + .55 * t - fade)
+            scale = size * strength * (1. + .55 * t - fade)
             transforms.append(ue.Transform(location=pos, scale=ue.Vector(scale, scale, scale)))
         if self.mesh.get_instance_count():
             self.mesh.batch_update_instances_transforms(0, transforms, False, True, True)
@@ -182,7 +186,9 @@ class Fragment:
         eye = GAME.get_player_camera_manager(self.actor, 0).get_camera_location()
         center = self.mesh.get_world_location()
         distance = (center - eye).length()
-        if distance >= 320. and (not self.lights or not self.lights.focus):
+        # Reach full brightness before the pawn overlaps the preview trigger.
+        strength = smooth((400. - distance) / 170.)
+        if not strength and (not self.lights or not self.lights.focus):
             if self.lights and self.lights.mesh.is_visible():
                 self.lights.mesh.set_visibility(False)
             return
@@ -199,8 +205,8 @@ class Fragment:
             focus = smooth(elapsed / GATHER_SECONDS)
             if self.finished:
                 focus *= 1. - smooth((age - elapsed) / RETURN_SECONDS)
-        self.lights.gather(rotation, focus)
-        self.lights.mesh.set_visibility(True)
+        self.lights.gather(rotation, focus, strength)
+        self.lights.mesh.set_visibility(strength > 0.)
         opacity = smooth((focus - .55) / .45)
         if opacity:
             self.mini.set_world_rotation(rotation, False, True)
