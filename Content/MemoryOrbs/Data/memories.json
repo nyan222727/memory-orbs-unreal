@@ -97,7 +97,8 @@
       "weather": "Overcast",
       "brightness": 0.75,
       "color_temp": 8800,
-      "saturation": 0.65
+      "saturation": 0.65,
+      "sound": "S_MemoryPlane"
     },
     {
       "id": "Y09",
@@ -177,7 +178,7 @@
       "brightness": 1.0,
       "color_temp": 6000,
       "saturation": 1.35,
-      "sound": "/Game/StarterContent/Audio/Starter_Wind06"
+      "sound": "S_MemoryTrain"
     },
     {
       "id": "B17",
