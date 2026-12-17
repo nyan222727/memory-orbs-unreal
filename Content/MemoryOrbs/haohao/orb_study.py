@@ -2,6 +2,7 @@
 import json
 import math
 import random
+import runpy
 import struct
 from pathlib import Path
 import unreal as ue
@@ -15,6 +16,14 @@ EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 SOURCES = Path(__file__).parent / 'Sources'
 PREVIEW_SECONDS = 5.
 SCATTER_SECONDS = 2.8
+BITS = runpy.run_path(str(SOURCES.parent.parent / 'Python/import_memories.py'))['BITS']
+PREVIEW = {
+    'Y01': 'color_temp', 'P02': 'brightness', 'B03': 'weather', 'Y04': 'brightness',
+    'Y05': 'saturation', 'Y06': 'saturation', 'Y07': 'saturation', 'B08': 'color_temp',
+    'Y09': 'sound', 'Y10': 'brightness', 'B11': 'weather', 'Y12': 'brightness',
+    'Y13': 'color_temp', 'Y14': 'color_temp', 'Y15': 'color_temp', 'Y16': 'sound',
+    'B17': 'weather', 'Y18': 'saturation', 'P19': 'weather', 'B20': 'weather',
+}
 
 
 def smooth(x):
@@ -188,16 +197,29 @@ class Fragment:
         else:
             self.mini.set_splat_asset(None)
 
-    def refresh_preview(self, receiver, count):
-        # The Blueprint changes weather/audio on overlap, not in its blend tick.
-        # Re-enter with zero options to restore them while keeping the E prompt.
+    def refresh_preview(self, receiver, show):
         pawn = GAME.get_player_pawn(self.actor, 0)
         self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
-        receiver.set_editor_property('PreviewCount', count)
+        if not show:
+            self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
+            return
+
+        orb_id = str(self.memory.get_editor_property('OrbId'))
+        field = PREVIEW[orb_id]
+        full_mask = self.memory.get_editor_property('ProvidedMask')
+        if not full_mask & BITS[field]:
+            raise ValueError(f'{orb_id} has no {field} to preview')
+        # EndOverlap matches by object identity. Use one PIE-local copy for
+        # both events, limiting the available bits only during the preview draw.
+        self.memory = ue.SystemLibrary.duplicate_object(self.memory, self.actor)
+        self.actor.set_editor_property('Memory', self.memory)
+        self.memory.set_editor_property('ProvidedMask', BITS[field])
         try:
+            receiver.set_editor_property('PreviewCount', 1)
             self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
         finally:
             receiver.set_editor_property('PreviewCount', 0)
+            self.memory.set_editor_property('ProvidedMask', full_mask)
 
     def update(self, now, receiver):
         if self.selected is not None:
@@ -223,13 +245,13 @@ class Fragment:
             if not self.mini:
                 self.material.set_scalar_parameter_value('Start', now)
             if not chosen:
-                self.refresh_preview(receiver, 1)
+                self.refresh_preview(receiver, True)
         age = now - self.started if self.started is not None else None
         if age is not None and not self.finished and not chosen and (not inside or age >= PREVIEW_SECONDS):
             self.finished = True
             self.material.set_scalar_parameter_value('Start', -20.)
             if inside:
-                self.refresh_preview(receiver, 0)
+                self.refresh_preview(receiver, False)
         if self.mini and not (chosen and self.lights.focus is not None):
             self.show_mini(age)
         if age is None:
@@ -271,7 +293,7 @@ class Study:
             cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
             receiver_cls = ue.load_class(None, '/Game/MemoryOrbs/Blueprints/BP_MemoryReceiver.BP_MemoryReceiver_C')
             self.receiver = GAME.get_actor_of_class(world, receiver_cls)
-            # Only the first entry gets a random bit. Later overlaps still enable E.
+            # Normal overlaps enable E. Only the first entry gets a clue.
             self.receiver.set_editor_property('PreviewCount', 0)
             # The original level's night-light controller isn't in this study.
             pp = self.receiver.get_component_by_class(ue.PostProcessComponent)
