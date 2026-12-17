@@ -2,6 +2,11 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $fontFile = Join-Path $env:WINDIR 'Fonts\kaiu.ttf'
+$roundFont = Join-Path $PSScriptRoot '..\..\..\..\Saved\jf-openhuninn-2.1.ttf'
+if (!(Test-Path $roundFont)) {
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/justfont/open-huninn-font/releases/download/v2.1/jf-openhuninn-2.1.ttf' -OutFile $roundFont
+}
+if ((Get-FileHash $roundFont).Hash -ne '9d5bf4932d31fe94c18cd8cfddc98bc1b14ce10f4e354c682179db290a99c825') { throw 'Unexpected Huninn font' }
 $source = Join-Path $PSScriptRoot '..\..\Data\memories.json'
 $output = Join-Path $PSScriptRoot '..\Sources\Diary'
 $data = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -229,23 +234,40 @@ public sealed class DiaryPage : IDisposable {
                      id[0] == 'P' ? Color.FromArgb(176, 123, 148) : Color.FromArgb(219, 156, 54);
         Paper(rng);
         Sprig(tint, rng);
-        int end = Left + title.Length * 76;
+        bool letter = id == "B08" || id == "Y16";
+        if (letter) page.Save(System.IO.Path.ChangeExtension(file, "paper.png"), ImageFormat.Png);
+        int end = Left + title.Length * (letter ? 64 : 76);
         using (var highlight = new Pen(Color.FromArgb(94, tint), 19)) {
             g.DrawBezier(highlight, Left - 2, 153, Left + 47, 144, end - 66, 155, end + 10, 145);
             highlight.Width = 4;
             g.DrawBezier(highlight, Left + 18, 169, Left + 92, 158, end - 40, 162, end - 10, 160);
         }
-        Write(title, 76, new Rectangle(Left, 52, 887, 110), ink, 1.3f);
+        Write(title, letter ? 64 : 76, new Rectangle(Left, 52, 887, 110), ink, 1.3f);
         int paragraphs = note.Split('\n').Length;
         bool space = lines.Count + paragraphs - 1 <= Rows && !note.Contains("\n\n");
         int row = 0;
         var printed = new System.Text.StringBuilder();
+        using (var kaiFont = new Font(kai, size, GraphicsUnit.Pixel))
         foreach (Line line in lines) {
             if (row > 0 && space && line.Indent > 0) row++;
             int x = Left + line.Indent;
             int y = TopRule + Pitch * row + 8 + rng.Next(-2, 3);
             if (!String.IsNullOrWhiteSpace(line.Text))
                 Write(line.Text, size, new Rectangle(x, y, Right - x + 6, Pitch - 16), ink, 0.94f);
+            if (letter) {
+                for (int i = 0; i < line.Text.Length; i++) {
+                    if (line.Text[i] != '　') continue;
+                    int start = i;
+                    while (i+1 < line.Text.Length && line.Text[i+1] == '　') i++;
+                    float left = x + g.MeasureString(line.Text.Substring(0,start), kaiFont, PointF.Empty, format).Width;
+                    float right = left + (i-start+1)*size;
+                    using (var pen = new Pen(Color.FromArgb(155, ink), 8)) {
+                        pen.StartCap = pen.EndCap = LineCap.Round;
+                        for (int j=0; j<9; j++)
+                            g.DrawLine(pen,left+rng.Next(0,7),y+22+j*5,right-rng.Next(0,7),y+14+j*5+rng.Next(-2,3));
+                    }
+                }
+            }
             printed.Append(line.Text);
             row++;
         }
@@ -272,17 +294,20 @@ $gaps = @{
 
 [void][IO.Directory]::CreateDirectory($output)
 $renderer = [DiaryPage]::new($fontFile)
+$round = [DiaryPage]::new($roundFont)
 try {
     $renderer.KeyHint((Join-Path $output 'Key_E.png'))
     foreach ($memory in $memories) {
         $text = $memory.note
         foreach ($word in $gaps[$memory.id]) {
             if (!$text.Contains($word)) { throw "Missing clue in $($memory.id): $word" }
-            $blank = if ($word -eq '多良') { 'XX' } else { '＿＿' }
+            $blank = if ($memory.id -in 'B08','Y16') { '　' * $word.Length } else { '＿＿' }
             $text = $text.Replace($word, $blank)
         }
-        $renderer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
+        $writer = if ($memory.id -in 'B08','Y16') { $round } else { $renderer }
+        $writer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
     }
 } finally {
     $renderer.Dispose()
+    $round.Dispose()
 }

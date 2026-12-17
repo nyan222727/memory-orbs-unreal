@@ -312,6 +312,7 @@ class Diary:
         self.reading = False
         self.hint = False
         self.key_texture = None
+        self.letter = None
 
     def display(self, texture):
         if not self.page:
@@ -323,12 +324,21 @@ class Diary:
             self.page.set_absolute(True, True, True)
             self.paper = self.page.create_dynamic_material_instance(
                 0, ue.load_asset('/Game/MemoryOrbs/Materials/M_Ticket'))
+        self.page.set_material(0, self.paper)
         self.paper.set_texture_parameter_value('Face', texture)
         self.page.set_visibility(True)
 
     def open(self, memory):
         path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
         self.display(ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path)))
+        self.letter = None
+        if path.stem in ('B08', 'Y16'):
+            blank = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path.with_suffix('.paper.png')))
+            self.letter = self.page.create_dynamic_material_instance(0, ue.load_asset(ROOT + '/Materials/M_DiaryLetter'))
+            self.letter.set_texture_parameter_value('Face', self.paper.get_texture_parameter_value('Face'))
+            self.letter.set_texture_parameter_value('Blank', blank)
+            self.closing = None
+            self.shown = GAME.get_real_time_seconds(self.pawn)
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
@@ -358,8 +368,20 @@ class Diary:
         if not self.reading:
             return
         age = now - self.opened
-        self.position(False, age)
-        self.handle_input(age)
+        if self.letter:
+            # The story pauses at 2.5 game seconds; keep reading in real time.
+            elapsed = GAME.get_real_time_seconds(self.pawn) - self.shown
+            if age > .45 and self.closing is None and self.pc.was_input_key_just_pressed(self.key):
+                self.closing = elapsed
+            fade = smooth((elapsed - self.closing) / .55) if self.closing is not None else 0.
+            self.letter.set_scalar_parameter_value('Opacity', smooth(elapsed / .8) * (1. - fade))
+            self.letter.set_scalar_parameter_value('Reveal', (elapsed - .45) * 2.)
+            self.position(False, elapsed)
+            close = fade >= 1.
+        else:
+            self.position(False, age)
+            close = age > .45 and self.pc.was_input_key_just_pressed(self.key)
+        self.handle_input(age, close)
 
     def position(self, hint, age):
         camera = GAME.get_player_camera_manager(self.pawn, 0)
@@ -376,17 +398,22 @@ class Diary:
         else:
             size = span * min(.86, 1.12 * aspect) / 100.
             offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
+            if self.letter:
+                pan = smooth((age - .7) / 5.)
+                size = span * min(.84, (1.32 - .20 * pan) * aspect) / 100.
+                offset = ue.Vector(distance, 0, span * aspect * (-.09 + .12 * pan))
+                rot = ue.MathLibrary.compose_rotators(ue.Rotator(-5., 0., 0.), rot)
         location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
         facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
         orientation = ue.MathLibrary.compose_rotators(facing, rot)
         self.page.set_world_transform(ue.Transform(location=location, rotation=orientation,
                                                     scale=ue.Vector(size, size if hint else size * .75, 1)), False, True)
 
-    def handle_input(self, age):
+    def handle_input(self, age, close):
 
         # Let the shared note own NoteDone. Hold its three-second game-time
         # delay while reading; Slate input still runs while the world is paused.
-        if age > .45 and self.pc.was_input_key_just_pressed(self.key):
+        if close:
             self.page.set_visibility(False)
             self.reading = False
             self.pc.set_ignore_move_input(False)
