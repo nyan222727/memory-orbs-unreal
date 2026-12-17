@@ -197,6 +197,21 @@ public sealed class DiaryPage : IDisposable {
         }
     }
 
+    public void Caption(string title, string file) {
+        using (var strip = new Bitmap(960, 112, PixelFormat.Format24bppRgb))
+        using (var surface = Graphics.FromImage(strip))
+        using (var font = new Font(kai, 54, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var text = new SolidBrush(ink))
+        using (var hint = new SolidBrush(rust)) {
+            surface.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            surface.Clear(Color.FromArgb(250, 237, 206));
+            surface.FillRectangle(hint, 14, 0, 4, 112);
+            surface.DrawString(title, font, text, 40, 24, format);
+            surface.DrawString("E 選取", font, hint, 755, 24, format);
+            strip.Save(file, ImageFormat.Png);
+        }
+    }
+
     public void Save(string id, string title, string note, string file) {
         if (String.IsNullOrWhiteSpace(title) || String.IsNullOrWhiteSpace(note))
             throw new Exception("Missing title or note for " + id);
@@ -265,6 +280,7 @@ try {
             $text = $text.Replace($word, $blank)
         }
         $renderer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
+        $renderer.Caption($memory.name, (Join-Path $output "$($memory.id)_hint.png"))
     }
 } finally {
     $renderer.Dispose()

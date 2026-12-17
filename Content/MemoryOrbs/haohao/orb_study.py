@@ -281,7 +281,9 @@ class Diary:
         self.memory = None
         self.reading = False
 
-    def open(self, memory):
+        self.hint = None
+
+    def display(self, path):
         if not self.page:
             self.page = self.pawn.call_method('AddComponentByClass', (
                 ue.StaticMeshComponent.static_class(), False, ue.Transform(), False))
@@ -291,18 +293,31 @@ class Diary:
             self.page.set_absolute(True, True, True)
             self.paper = self.page.create_dynamic_material_instance(
                 0, ue.load_asset('/Game/MemoryOrbs/Materials/M_Ticket'))
-        path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
-        texture = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path))
+        texture = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(SOURCES / 'Diary' / path))
         self.paper.set_texture_parameter_value('Face', texture)
         self.page.set_visibility(True)
+
+    def open(self, memory):
+        self.display(str(memory.get_editor_property('OrbId')) + '.png')
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
         self.pc.set_ignore_move_input(True)
         self.pc.set_ignore_look_input(True)
 
-    def update(self, now):
-        if self.story.get_editor_property('State') != 2:
+    def update(self, now, nearby):
+        state = self.story.get_editor_property('State')
+        hint = nearby if state == 0 else None
+        if hint != self.hint:
+            self.hint = hint
+            if hint:
+                self.display(str(hint.memory.get_editor_property('OrbId')) + '_hint.png')
+            else:
+                self.page.set_visibility(False)
+        if hint:
+            self.position(True, 0.)
+            return
+        if state != 2:
             return
         memory = self.note.get_editor_property('Memory')
         if memory and memory != self.memory and memory == self.story.get_editor_property('Receiver').get_editor_property('IncomingMemory'):
@@ -310,18 +325,31 @@ class Diary:
         if not self.reading:
             return
         age = now - self.opened
+        self.position(False, age)
+        self.handle_input(age)
+
+    def position(self, hint, age):
         camera = GAME.get_player_camera_manager(self.pawn, 0)
         rot = camera.get_camera_rotation()
         width, height = self.pc.get_viewport_size()
         distance = 42.
         span = 2. * distance * math.tan(math.radians(camera.get_fov_angle() / 2.))
-        size = span * min(.86, 1.12 * height / width) / 100.
-        offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
+        if not width or not height:
+            return
+        aspect = height / width
+        if hint:
+            size = span * min(.82, .94 * aspect) / 100.
+            offset = ue.Vector(distance, 0, -.39 * span * aspect)
+        else:
+            size = span * min(.86, 1.12 * aspect) / 100.
+            offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
         location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
         facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
         orientation = ue.MathLibrary.compose_rotators(facing, rot)
         self.page.set_world_transform(ue.Transform(location=location, rotation=orientation,
-                                                    scale=ue.Vector(size, size * .75, 1)), False, True)
+                                                    scale=ue.Vector(size, size * (112/960 if hint else .75), 1)), False, True)
+
+    def handle_input(self, age):
 
         # Let the shared note own NoteDone. Hold its three-second game-time
         # delay while reading; Slate input still runs while the world is paused.
@@ -392,10 +420,14 @@ class Study:
             self.fragments = [Fragment(actor, targets) for actor in actors]
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
-            self.diary.update(now)
+            nearby = None
             for i in reversed(range(len(self.fragments))):
-                if not self.fragments[i].update(now, self.receiver):
+                fragment = self.fragments[i]
+                if not fragment.update(now, self.receiver):
                     self.fragments.pop(i)
+                elif fragment.started is not None and fragment.actor.get_editor_property('bInside'):
+                    nearby = fragment
+            self.diary.update(now, nearby)
 
 
 study = Study()
