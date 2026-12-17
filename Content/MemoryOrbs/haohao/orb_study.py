@@ -330,20 +330,15 @@ class Diary:
 
     def open(self, memory):
         path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
-        texture = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path))
+        self.display(ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path)))
+        self.letter = None
         if path.stem in ('B08', 'Y16'):
-            # Composite in viewport pixels after temporal upscaling and scene grading.
-            self.camera = self.pawn.get_component_by_class(ue.CameraComponent)
             blank = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path.with_suffix('.paper.png')))
-            self.letter = ue.MaterialLibrary.create_dynamic_material_instance(
-                self.pawn, ue.load_asset(ROOT + '/Materials/M_DiaryLetter'))
-            self.letter.set_texture_parameter_value('Ink', texture)
-            self.letter.set_texture_parameter_value('Paper', blank)
-            self.camera.add_or_update_blendable(self.letter, 1.)
+            self.letter = self.page.create_dynamic_material_instance(0, ue.load_asset(ROOT + '/Materials/M_DiaryLetter'))
+            self.letter.set_texture_parameter_value('Face', self.paper.get_texture_parameter_value('Face'))
+            self.letter.set_texture_parameter_value('Blank', blank)
             self.closing = None
             self.shown = GAME.get_real_time_seconds(self.pawn)
-        else:
-            self.display(texture)
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
@@ -380,8 +375,8 @@ class Diary:
                 self.closing = elapsed
             fade = smooth((elapsed - self.closing) / .55) if self.closing is not None else 0.
             self.letter.set_scalar_parameter_value('Opacity', smooth(elapsed / .8) * (1. - fade))
-            self.letter.set_scalar_parameter_value('Reveal', min(11., (elapsed - .45) * 2.))
-            self.letter.set_scalar_parameter_value('Pan', smooth((elapsed - .7) / 5.))
+            self.letter.set_scalar_parameter_value('Reveal', (elapsed - .45) * 2.)
+            self.position(False, elapsed)
             close = fade >= 1.
         else:
             self.position(False, age)
@@ -403,6 +398,11 @@ class Diary:
         else:
             size = span * min(.86, 1.12 * aspect) / 100.
             offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
+            if self.letter:
+                pan = smooth((age - .7) / 5.)
+                size = span * min(.84, (1.32 - .20 * pan) * aspect) / 100.
+                offset = ue.Vector(distance, 0, span * aspect * (-.09 + .12 * pan))
+                rot = ue.MathLibrary.compose_rotators(ue.Rotator(-5., 0., 0.), rot)
         location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
         facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
         orientation = ue.MathLibrary.compose_rotators(facing, rot)
@@ -414,11 +414,7 @@ class Diary:
         # Let the shared note own NoteDone. Hold its three-second game-time
         # delay while reading; Slate input still runs while the world is paused.
         if close:
-            if self.letter:
-                self.camera.remove_blendable(self.letter)
-                self.letter = None
-            else:
-                self.page.set_visibility(False)
+            self.page.set_visibility(False)
             self.reading = False
             self.pc.set_ignore_move_input(False)
             self.pc.set_ignore_look_input(False)
