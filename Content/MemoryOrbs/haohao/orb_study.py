@@ -73,8 +73,7 @@ class LightPoints:
         self.strength = None
         self.mesh.set_visibility(False)
 
-    def gather(self, rotation, focus, strength):
-        self.mesh.set_world_rotation(rotation, False, True)
+    def gather(self, focus, strength):
         if self.focus == focus and self.strength == strength:
             return
         if self.strength != strength:
@@ -198,9 +197,12 @@ class Fragment:
             return
         if not self.lights:
             self.lights = LightPoints(self.actor, self.asset, self.memory.get_editor_property('MainColor'), self.mini_size.x)
-        look = ue.MathLibrary.find_look_at_rotation(eye, center)
-        yaw = 18. if self.number in ('08', '16') else 9.
-        rotation = ue.Rotator(0., look.pitch + (68. if self.number == '08' else 0.), look.yaw + yaw)
+            # Frame the first approach once, then let the player walk around the model.
+            look = ue.MathLibrary.find_look_at_rotation(eye, center)
+            yaw = 18. if self.number in ('08', '16') else 9.
+            rotation = ue.Rotator(0., look.pitch + (68. if self.number == '08' else 0.), look.yaw + yaw)
+            self.lights.mesh.set_world_rotation(rotation, False, True)
+            self.mini.set_world_rotation(rotation, False, True)
         focus = 0.
         if age is not None:
             # Finish gathering even at the edge of the trigger. Reverse from
@@ -209,11 +211,10 @@ class Fragment:
             focus = smooth(elapsed / GATHER_SECONDS)
             if self.finished:
                 focus *= 1. - smooth((age - elapsed) / RETURN_SECONDS)
-        self.lights.gather(rotation, focus, strength)
+        self.lights.gather(focus, strength)
         self.lights.mesh.set_visibility(strength > 0.)
         opacity = smooth((focus - .55) / .45)
         if opacity:
-            self.mini.set_world_rotation(rotation, False, True)
             self.mini.set_world_scale3d(self.mini_size * opacity)
             self.mini.set_splat_asset(self.asset)
         elif self.mini.get_splat_asset():
