@@ -349,6 +349,19 @@ class Diary:
             GAME.set_game_paused(self.pawn, True)
 
 
+def scatter_memories(actors):
+    # The map's surveyed clearings are at least 538 cm apart. Keep both
+    # 190 cm triggers plus the pawn radius clear even at maximum jitter.
+    anchors = [actor.get_actor_location() for actor in actors]
+    random.shuffle(anchors)
+    for actor, anchor in zip(actors, anchors):
+        angle = random.uniform(0., math.tau)
+        radius = random.uniform(0., 25.)
+        offset = ue.Vector(radius * math.cos(angle), radius * math.sin(angle),
+                           random.uniform(-30., 30.))
+        actor.set_actor_location(anchor + offset, False, True)
+
+
 class Study:
     def __init__(self):
         self.world = None
@@ -387,6 +400,8 @@ class Study:
                 movement.max_speed = 225.
             self.diary = Diary(world, pawn)
             actors = GAME.get_all_actors_of_class(world, cls)
+            if GAME.get_current_level_name(world) == 'L_OrbExplore':
+                scatter_memories(actors)
             has_minis = any(a.get_editor_property('Memory').get_editor_property('MiniSplat') for a in actors)
             targets = campus_targets(world) if has_minis else None
             self.fragments = [Fragment(actor, targets) for actor in actors]
