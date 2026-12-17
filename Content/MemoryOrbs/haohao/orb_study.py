@@ -130,6 +130,10 @@ class LightPoints:
 class Fragment:
     def __init__(self, actor, targets):
         self.actor = actor
+        # BeginPlay already created the shared prompt. Only show the study's E key.
+        prompt = actor.get_editor_property('Prompt')
+        if prompt:
+            prompt.set_visibility(ue.SlateVisibility.COLLAPSED)
         visual = actor.get_editor_property('Memory')
         orb_id = str(visual.get_editor_property('OrbId'))
         self.number = orb_id[1:]
@@ -280,10 +284,10 @@ class Diary:
         self.page = None
         self.memory = None
         self.reading = False
+        self.hint = False
+        self.key_texture = None
 
-        self.hint = None
-
-    def display(self, path):
+    def display(self, texture):
         if not self.page:
             self.page = self.pawn.call_method('AddComponentByClass', (
                 ue.StaticMeshComponent.static_class(), False, ue.Transform(), False))
@@ -293,12 +297,12 @@ class Diary:
             self.page.set_absolute(True, True, True)
             self.paper = self.page.create_dynamic_material_instance(
                 0, ue.load_asset('/Game/MemoryOrbs/Materials/M_Ticket'))
-        texture = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(SOURCES / 'Diary' / path))
         self.paper.set_texture_parameter_value('Face', texture)
         self.page.set_visibility(True)
 
     def open(self, memory):
-        self.display(str(memory.get_editor_property('OrbId')) + '.png')
+        path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
+        self.display(ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path)))
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
@@ -307,11 +311,14 @@ class Diary:
 
     def update(self, now, nearby):
         state = self.story.get_editor_property('State')
-        hint = nearby if state == 0 else None
+        hint = nearby and state == 0
         if hint != self.hint:
             self.hint = hint
             if hint:
-                self.display(str(hint.memory.get_editor_property('OrbId')) + '_hint.png')
+                if not self.key_texture:
+                    self.key_texture = ue.RenderingLibrary.import_file_as_texture2d(
+                        self.pawn, str(SOURCES / 'Diary' / 'Key_E.png'))
+                self.display(self.key_texture)
             else:
                 self.page.set_visibility(False)
         if hint:
@@ -338,7 +345,7 @@ class Diary:
             return
         aspect = height / width
         if hint:
-            size = span * min(.82, .94 * aspect) / 100.
+            size = span * min(48, max(28, height * .055)) / width / 100.
             offset = ue.Vector(distance, 0, -.39 * span * aspect)
         else:
             size = span * min(.86, 1.12 * aspect) / 100.
@@ -347,7 +354,7 @@ class Diary:
         facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
         orientation = ue.MathLibrary.compose_rotators(facing, rot)
         self.page.set_world_transform(ue.Transform(location=location, rotation=orientation,
-                                                    scale=ue.Vector(size, size * (112/960 if hint else .75), 1)), False, True)
+                                                    scale=ue.Vector(size, size if hint else size * .75, 1)), False, True)
 
     def handle_input(self, age):
 
@@ -420,13 +427,13 @@ class Study:
             self.fragments = [Fragment(actor, targets) for actor in actors]
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
-            nearby = None
+            nearby = False
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]
                 if not fragment.update(now, self.receiver):
                     self.fragments.pop(i)
                 elif fragment.started is not None and fragment.actor.get_editor_property('bInside'):
-                    nearby = fragment
+                    nearby = True
             self.diary.update(now, nearby)
 
 
