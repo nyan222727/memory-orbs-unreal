@@ -277,6 +277,75 @@ class Fragment:
         return True
 
 
+class Diary:
+    """Display the selected page when the story hands it to BP_MemoryNote."""
+
+    def __init__(self, world, pawn):
+        cls = ue.load_class(None, '/Game/MemoryOrbs/Blueprints/BP_MemoryStory.BP_MemoryStory_C')
+        self.story = GAME.get_actor_of_class(world, cls)
+        self.note = self.story.get_editor_property('NoteActor')
+        self.pc = GAME.get_player_controller(world, 0)
+        self.key = ue.Key()
+        self.key.set_editor_property('key_name', 'E')
+        self.pawn = pawn
+        self.page = None
+        self.memory = None
+        self.reading = False
+
+    def open(self, memory):
+        if not self.page:
+            self.page = self.pawn.call_method('AddComponentByClass', (
+                ue.StaticMeshComponent.static_class(), False, ue.Transform(), False))
+            self.page.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+            self.page.set_cast_shadow(False)
+            self.page.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Plane'))
+            self.page.set_absolute(True, True, True)
+            self.paper = self.page.create_dynamic_material_instance(
+                0, ue.load_asset('/Game/MemoryOrbs/Materials/M_Ticket'))
+        path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
+        texture = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path))
+        self.paper.set_texture_parameter_value('Face', texture)
+        self.page.set_visibility(True)
+        self.memory = memory
+        self.reading = True
+        self.opened = GAME.get_time_seconds(self.pawn)
+        self.pc.set_ignore_move_input(True)
+        self.pc.set_ignore_look_input(True)
+
+    def update(self, now):
+        if self.story.get_editor_property('State') != 2:
+            return
+        memory = self.note.get_editor_property('Memory')
+        if memory and memory != self.memory and memory == self.story.get_editor_property('Receiver').get_editor_property('IncomingMemory'):
+            self.open(memory)
+        if not self.reading:
+            return
+        age = now - self.opened
+        camera = GAME.get_player_camera_manager(self.pawn, 0)
+        rot = camera.get_camera_rotation()
+        width, height = self.pc.get_viewport_size()
+        distance = 42.
+        span = 2. * distance * math.tan(math.radians(camera.get_fov_angle() / 2.))
+        size = span * min(.86, 1.12 * height / width) / 100.
+        offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
+        location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
+        facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
+        orientation = ue.MathLibrary.compose_rotators(facing, rot)
+        self.page.set_world_transform(ue.Transform(location=location, rotation=orientation,
+                                                    scale=ue.Vector(size, size * .75, 1)), False, True)
+
+        # Let the shared note own NoteDone. Hold its three-second game-time
+        # delay while reading; Slate input still runs while the world is paused.
+        if age > .45 and self.pc.was_input_key_just_pressed(self.key):
+            self.page.set_visibility(False)
+            self.reading = False
+            self.pc.set_ignore_move_input(False)
+            self.pc.set_ignore_look_input(False)
+            GAME.set_game_paused(self.pawn, False)
+        elif age >= 2.5 and not GAME.is_game_paused(self.pawn):
+            GAME.set_game_paused(self.pawn, True)
+
+
 class Study:
     def __init__(self):
         self.world = None
@@ -288,6 +357,7 @@ class Study:
             self.world = world
             self.fragments.clear()
             self.receiver = None
+            self.diary = None
             if not world or GAME.get_current_level_name(world) not in LEVELS:
                 return
             cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
@@ -312,12 +382,14 @@ class Study:
                 movement.set_plane_constraint_origin(pawn.get_actor_location())
                 movement.set_plane_constraint_enabled(True)
                 movement.max_speed = 225.
+            self.diary = Diary(world, pawn)
             actors = GAME.get_all_actors_of_class(world, cls)
             has_minis = any(a.get_editor_property('Memory').get_editor_property('MiniSplat') for a in actors)
             targets = campus_targets(world) if has_minis else None
             self.fragments = [Fragment(actor, targets) for actor in actors]
-        if self.fragments:
+        if world and self.receiver:
             now = GAME.get_time_seconds(world)
+            self.diary.update(now)
             for i in reversed(range(len(self.fragments))):
                 if not self.fragments[i].update(now, self.receiver):
                     self.fragments.pop(i)
