@@ -1,4 +1,4 @@
-"""Editor preview for L_OrbStudy. The inherited Blueprints own proximity, E and scene changes."""
+"""Editor play for the campus and study levels. Blueprints own proximity, E and scene changes."""
 import json
 import math
 import random
@@ -8,7 +8,7 @@ from pathlib import Path
 import unreal as ue
 
 ROOT = '/Game/MemoryOrbs/haohao'
-LEVELS = {'L_OrbStudy', 'L_OrbStudy_B08'}
+LEVELS = {'L_OrbStudy', 'L_OrbStudy_B08', 'L_OrbExplore'}
 GAME = ue.GameplayStatics
 EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 
@@ -105,7 +105,7 @@ class LightPoints:
         self.paths = []
         for i, (_, _, _, delay, size) in enumerate(self.points):
             start = self.mesh.get_instance_transform(i).translation
-            pool = visible if i % 5 and visible else outside
+            pool = visible if visible and (i % 5 or not outside) else outside
             target = pool[i % len(pool)]
             end = local.inverse_transform_location(target)
             distance = (target - eye).length()
@@ -141,13 +141,18 @@ class Fragment:
             actor.set_editor_property('Memory', self.memory)
         self.mesh = actor.get_editor_property('OrbMesh')
         self.scale = self.mesh.get_world_scale()
-        # The shared construction script installs its own orb, dots and halo.
-        source = ue.load_asset(f'{ROOT}/Materials/MI_Orb_{self.number}')
+        # A plain dust shell has no story texture to reveal on approach.
+        self.has_fragment = self.number in ('01', '03', '08', '16')
+        material_name = f'MI_Orb_{self.number}' if self.has_fragment else 'M_OrbDust'
+        source = ue.load_asset(f'{ROOT}/Materials/{material_name}')
         self.material = self.mesh.create_dynamic_material_instance(0, source)
         color = self.memory.get_editor_property('MainColor')
         rim = self.memory.get_editor_property('RimColor')
         self.material.set_vector_parameter_value('Body', ue.LinearColor(color.r, color.g, color.b, 1.))
         self.material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r, rim.g, rim.b, 1.))
+        self.mesh.set_cull_distance(1450.)
+        for layer in ('Dots', 'Glow'):
+            actor.get_editor_property(layer).set_hidden_in_game(True)
         self.mini = None
         asset = visual.get_editor_property('MiniSplat')
         if asset and asset.get_name() in ('GS_B08_Plane', 'GS_Y16_Train'):
@@ -163,8 +168,6 @@ class Fragment:
             self.mini_size = ue.Vector(mini_scale, mini_scale, mini_scale)
             self.lights = LightPoints(actor, asset, color, mini_scale)
             self.material.set_scalar_parameter_value('Start', -20.)
-        for layer in ('Dots', 'Glow'):
-            actor.get_editor_property(layer).set_hidden_in_game(True)
         self.frames = []
         if self.number == '01':
             self.frames = [ue.load_asset(f'{ROOT}/Textures/T_Orb_01_{i}') for i in range(3)]
@@ -229,7 +232,7 @@ class Fragment:
                 if self.mini:
                     self.lights.mesh.set_visibility(False)
                     self.lights.mesh.clear_instances()
-                self.mesh.set_visibility(False)
+                self.actor.set_actor_hidden_in_game(True)
                 self.actor.set_actor_enable_collision(False)
                 return False
             if self.mini:
@@ -242,7 +245,7 @@ class Fragment:
         chosen = receiver.get_editor_property('IncomingMemory') == self.memory
         if inside and self.started is None:
             self.started = now
-            if not self.mini:
+            if self.has_fragment and not self.mini:
                 self.material.set_scalar_parameter_value('Start', now)
             if not chosen:
                 self.refresh_preview(receiver, True)
@@ -256,7 +259,7 @@ class Fragment:
             self.show_mini(age)
         if age is None:
             return True
-        if not self.finished and not self.mini:
+        if self.has_fragment and not self.finished and not self.mini:
             if self.frames:
                 frame = int(age > 1.8) + int(age > 2.45)
                 if frame != self.frame:
