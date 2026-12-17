@@ -16,7 +16,7 @@
 ## 記憶球的說明
 
 - [怎麼改參數、怎麼放球](Content/MemoryOrbs/README.md)
-- [各部分接口格式](Content/MemoryOrbs/接口格式.md)：地雷、便條紙、門和道具怎麼接
+- [記憶球參數格式](Content/MemoryOrbs/記憶球參數格式.md)：有哪些參數、怎麼寫、範圍多少
 
 ## 素材放哪裡
 
