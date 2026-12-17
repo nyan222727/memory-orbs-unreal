@@ -16,7 +16,8 @@ EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 SOURCES = Path(__file__).parent / 'Sources'
 PREVIEW_SECONDS = 5.
 GATHER_SECONDS = 1.5
-RETURN_SECONDS = 2.
+EXIT_GRACE = .3
+RETURN_SECONDS = 1.
 SCATTER_SECONDS = 2.8
 BITS = runpy.run_path(str(SOURCES.parent.parent / 'Python/import_memories.py'))['BITS']
 PREVIEW = {
@@ -180,6 +181,9 @@ class Fragment:
         self.started = None
         self.finished = False
         self.return_age = None
+        self.left_at = None
+        self.trigger = actor.get_editor_property('Trigger')
+        self.radius = self.trigger.get_unscaled_sphere_radius()
         self.selected = None
 
     def show_mini(self, age):
@@ -257,13 +261,28 @@ class Fragment:
             self.started = now
             if not chosen:
                 self.refresh_preview(receiver, True)
+                # Keep Blueprint EndOverlap from restoring the scene during a
+                # brief step outside. Only the active preview gets this margin.
+                pawn = GAME.get_player_pawn(self.actor, 0)
+                self.body = pawn.get_component_by_class(ue.SphereComponent)
+                self.boundary = self.trigger.get_scaled_sphere_radius() + self.body.get_scaled_sphere_radius()
+                margin = pawn.get_movement_component().max_speed * EXIT_GRACE
+                self.trigger.set_sphere_radius(self.radius + margin, True)
         age = now - self.started if self.started is not None else None
-        if age is not None and not self.finished and not chosen and (not inside or age >= PREVIEW_SECONDS):
-            self.finished = True
-            self.return_age = age
-            self.material.set_scalar_parameter_value('Start', -20.)
-            if inside:
-                self.refresh_preview(receiver, False)
+        if age is not None and not self.finished and not chosen:
+            distance = (self.body.get_world_location() - self.trigger.get_world_location()).length()
+            if distance <= self.boundary:
+                self.left_at = None
+            elif self.left_at is None:
+                self.left_at = now
+            expired = self.left_at is not None and now - self.left_at >= EXIT_GRACE
+            if expired or age >= PREVIEW_SECONDS:
+                self.finished = True
+                self.return_age = age
+                self.material.set_scalar_parameter_value('Start', -20.)
+                self.trigger.set_sphere_radius(self.radius, True)
+                if self.actor.get_editor_property('bInside'):
+                    self.refresh_preview(receiver, False)
         if not chosen or not self.lights:
             self.show_mini(age)
         if chosen and age is not None:
@@ -408,6 +427,7 @@ class Study:
             self.receiver = GAME.get_actor_of_class(world, receiver_cls)
             # Normal overlaps enable E. Only the first entry gets a clue.
             self.receiver.set_editor_property('PreviewCount', 0)
+            self.receiver.set_editor_property('PreviewSeconds', RETURN_SECONDS)
             # The original level's night-light controller isn't in this study.
             pp = self.receiver.get_component_by_class(ue.PostProcessComponent)
             pp.add_or_update_blendable(ue.load_asset('/Game/MemoryOrbs/Materials/M_PP_NightLights_Ground'), 0.)
