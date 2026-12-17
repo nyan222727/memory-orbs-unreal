@@ -119,15 +119,28 @@ class LightPoints:
 class Fragment:
     def __init__(self, actor, targets):
         self.actor = actor
-        self.memory = actor.get_editor_property('Memory')
-        self.number = str(self.memory.get_editor_property('OrbId'))[1:]
+        visual = actor.get_editor_property('Memory')
+        orb_id = str(visual.get_editor_property('OrbId'))
+        self.number = orb_id[1:]
+        # Study copies supply only the model and scale. Both overlap and E
+        # must use the same imported memory as the shared level.
+        self.memory = visual
+        if visual.get_path_name().startswith(f'{ROOT}/Memories/'):
+            self.memory = ue.load_asset(f'/Game/MemoryOrbs/Data/Orbs/DA_Orb_{orb_id}')
+            if not self.memory:
+                raise RuntimeError(f'Missing imported memory for {orb_id}')
+            actor.set_editor_property('Memory', self.memory)
         self.mesh = actor.get_editor_property('OrbMesh')
         self.scale = self.mesh.get_world_scale()
         # The shared construction script installs its own orb, dots and halo.
         source = ue.load_asset(f'{ROOT}/Materials/MI_Orb_{self.number}')
         self.material = self.mesh.create_dynamic_material_instance(0, source)
+        color = self.memory.get_editor_property('MainColor')
+        rim = self.memory.get_editor_property('RimColor')
+        self.material.set_vector_parameter_value('Body', ue.LinearColor(color.r, color.g, color.b, 1.))
+        self.material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r, rim.g, rim.b, 1.))
         self.mini = None
-        asset = self.memory.get_editor_property('MiniSplat')
+        asset = visual.get_editor_property('MiniSplat')
         if asset and asset.get_name() in ('GS_B08_Plane', 'GS_Y16_Train'):
             self.mini = actor.get_editor_property('Mini')
             self.mini.set_absolute(False, True, True)
@@ -137,13 +150,9 @@ class Fragment:
             self.mini.set_visibility(True)
             self.asset = asset
             self.targets = targets
-            color = self.memory.get_editor_property('MainColor')
-            rim = self.memory.get_editor_property('RimColor')
-            mini_scale = self.memory.get_editor_property('MiniScale')
+            mini_scale = visual.get_editor_property('MiniScale')
             self.mini_size = ue.Vector(mini_scale, mini_scale, mini_scale)
             self.lights = LightPoints(actor, asset, color, mini_scale)
-            self.material.set_vector_parameter_value('Body', ue.LinearColor(color.r,color.g,color.b,1.))
-            self.material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r,rim.g,rim.b,1.))
             self.material.set_scalar_parameter_value('Start', -20.)
         for layer in ('Dots', 'Glow'):
             actor.get_editor_property(layer).set_hidden_in_game(True)
