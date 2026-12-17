@@ -15,6 +15,8 @@ EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 
 SOURCES = Path(__file__).parent / 'Sources'
 PREVIEW_SECONDS = 5.
+GATHER_SECONDS = 1.5
+RETURN_SECONDS = 2.
 SCATTER_SECONDS = 2.8
 BITS = runpy.run_path(str(SOURCES.parent.parent / 'Python/import_memories.py'))['BITS']
 PREVIEW = {
@@ -74,7 +76,7 @@ class LightPoints:
         if self.focus == focus:
             return
         self.focus = focus
-        fade = 1.28 * smooth((focus - .78) / .22)
+        fade = 1.28 * smooth((focus - .53) / .4)
         transforms = []
         for shell, delta, curl, delay, size in self.points:
             t = smooth((focus - delay) / .72)
@@ -174,30 +176,35 @@ class Fragment:
         self.frame = 0
         self.started = None
         self.finished = False
+        self.return_age = None
         self.selected = None
 
     def show_mini(self, age):
         eye = GAME.get_player_camera_manager(self.actor, 0).get_camera_location()
         center = self.mesh.get_world_location()
         distance = (center - eye).length()
-        if distance >= 320.:
+        if distance >= 320. and not self.lights.focus:
             self.lights.mesh.set_visibility(False)
             self.mini.set_splat_asset(None)
             return
         look = ue.MathLibrary.find_look_at_rotation(eye, center)
         rotation = ue.Rotator(0., look.pitch + (68. if self.number == '08' else 0.), look.yaw + 18.)
         focus = 0.
-        if age is not None and not self.finished:
-            # Crossing the trigger once starts the clock, even for a stationary player.
-            proximity = smooth((225. - distance) / 75.)
-            focus = min(1., age / 1.15, (PREVIEW_SECONDS - age) / .7) * (.72 + .28 * proximity)
+        if age is not None:
+            # Finish gathering even at the edge of the trigger. Reverse from
+            # the current pose if the player walks away before it completes.
+            elapsed = self.return_age if self.finished else age
+            focus = smooth(elapsed / GATHER_SECONDS)
+            if self.finished:
+                focus *= 1. - smooth((age - elapsed) / RETURN_SECONDS)
         self.lights.gather(rotation, focus)
         self.lights.mesh.set_visibility(True)
-        if focus >= .82:
+        opacity = smooth((focus - .55) / .45)
+        if opacity:
             self.mini.set_world_rotation(rotation, False, True)
-            self.mini.set_world_scale3d(self.mini_size)
+            self.mini.set_world_scale3d(self.mini_size * opacity)
             self.mini.set_splat_asset(self.asset)
-        else:
+        elif self.mini.get_splat_asset():
             self.mini.set_splat_asset(None)
 
     def refresh_preview(self, receiver, show):
@@ -252,6 +259,7 @@ class Fragment:
         age = now - self.started if self.started is not None else None
         if age is not None and not self.finished and not chosen and (not inside or age >= PREVIEW_SECONDS):
             self.finished = True
+            self.return_age = age
             self.material.set_scalar_parameter_value('Start', -20.)
             if inside:
                 self.refresh_preview(receiver, False)
