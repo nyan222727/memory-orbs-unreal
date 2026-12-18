@@ -339,11 +339,29 @@ class Diary:
             self.letter.set_texture_parameter_value('Blank', blank)
             self.closing = None
             self.shown = GAME.get_real_time_seconds(self.pawn)
+            spans = json.loads(path.with_name('ink_spans.json').read_text(encoding='ascii'))[path.stem]
+            self.lines = []
+            self.duration = .45
+            for left, right in spans:
+                # Advance at constant pen speed, skipping the blank end of each line.
+                self.lines.append((self.duration, left, right))
+                self.duration += (right - left) / self.PEN_SPEED + .55
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
         self.pc.set_ignore_move_input(True)
         self.pc.set_ignore_look_input(True)
+
+    PEN_SPEED = .26  # page widths per second
+
+    def ink_position(self, elapsed):
+        if elapsed >= self.duration:
+            # The return prompt occupies the final rule below the writing.
+            return min(10.2, 9.8 + (elapsed - self.duration))
+        for start, left, right in reversed(self.lines):
+            if elapsed >= start:
+                return min(right + .1, left + (elapsed - start) * self.PEN_SPEED)
+        return 0.
 
     def update(self, now, nearby):
         state = self.story.get_editor_property('State')
@@ -375,7 +393,7 @@ class Diary:
                 self.closing = elapsed
             fade = smooth((elapsed - self.closing) / .55) if self.closing is not None else 0.
             self.letter.set_scalar_parameter_value('Opacity', smooth(elapsed / .8) * (1. - fade))
-            self.letter.set_scalar_parameter_value('Reveal', (elapsed - .45) * 2.)
+            self.letter.set_scalar_parameter_value('Reveal', self.ink_position(elapsed))
             self.position(False, elapsed)
             close = fade >= 1.
         else:
@@ -399,7 +417,7 @@ class Diary:
             size = span * min(.86, 1.12 * aspect) / 100.
             offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
             if self.letter:
-                pan = smooth((age - .7) / 5.)
+                pan = smooth((age - .7) / (self.duration - .7))
                 size = span * min(.84, (1.32 - .20 * pan) * aspect) / 100.
                 offset = ue.Vector(distance, 0, span * aspect * (-.09 + .12 * pan))
                 rot = ue.MathLibrary.compose_rotators(ue.Rotator(-5., 0., 0.), rot)

@@ -1,12 +1,14 @@
 ﻿# Windows PowerShell 5.1: retain the UTF-8 BOM for the Chinese literals below.
+param([switch]$LettersOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $fontFile = Join-Path $env:WINDIR 'Fonts\kaiu.ttf'
-$roundFont = Join-Path $PSScriptRoot '..\..\..\..\Saved\jf-openhuninn-2.1.ttf'
-if (!(Test-Path $roundFont)) {
-    Invoke-WebRequest -UseBasicParsing 'https://github.com/justfont/open-huninn-font/releases/download/v2.1/jf-openhuninn-2.1.ttf' -OutFile $roundFont
+$penFont = Join-Path $PSScriptRoot '..\..\..\..\Saved\ChenYuluoyan-2.0-Thin.ttf'
+if (!(Test-Path $penFont)) {
+    [void][IO.Directory]::CreateDirectory((Split-Path $penFont))
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/Chenyu-otf/chenyuluoyan_thin/releases/download/v2.0/ChenYuluoyan-2.0-Thin.ttf' -OutFile $penFont
 }
-if ((Get-FileHash $roundFont).Hash -ne '9d5bf4932d31fe94c18cd8cfddc98bc1b14ce10f4e354c682179db290a99c825') { throw 'Unexpected Huninn font' }
+if ((Get-FileHash $penFont).Hash -ne '1289e42a6d1ec995d0cb23aee89efc69fc95749fbd54a610057a3e992dc453db') { throw 'Unexpected handwriting font' }
 $source = Join-Path $PSScriptRoot '..\..\Data\memories.json'
 $output = Join-Path $PSScriptRoot '..\Sources\Diary'
 $data = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -127,6 +129,7 @@ public sealed class DiaryPage : IDisposable {
     // closing marks and sentence punctuation stay with the previous character.
     static bool BreakAt(string text, int pos) {
         char a = text[pos - 1], b = text[pos];
+        if (a == '　' && b == '　') return false;
         if ("「『（【《〈［〔“‘".IndexOf(a) >= 0 ||
             "。，、：；！？…」』）】》〉］〕”’.,!?;:%".IndexOf(b) >= 0) return false;
         return !(a < 128 && b < 128 && Char.IsLetterOrDigit(a) && Char.IsLetterOrDigit(b));
@@ -192,7 +195,9 @@ public sealed class DiaryPage : IDisposable {
         using (var move = new Matrix()) {
             pen.LineJoin = LineJoin.Round;
             path.AddString(text, kai, 0, size, Point.Empty, format);
-            move.Translate(slot.X + 2, slot.Y + (slot.Height - size)/2f);
+            var bounds = path.GetBounds(null, pen);
+            move.Translate(slot.X + Math.Max(2, 1 - bounds.Left),
+                           slot.Y + (slot.Height - size)/2f - Math.Max(0, bounds.Bottom - (slot.Height + size)/2f + 1));
             path.Transform(move);
             var box = path.GetBounds(null, pen);
             if (!((RectangleF)slot).Contains(box)) throw new Exception("Text outside slot: " + text);
@@ -218,11 +223,21 @@ public sealed class DiaryPage : IDisposable {
         }
     }
 
-    public void Save(string id, string title, string note, string file) {
+    // Store the actual ink spans in shader coordinates (row + horizontal UV).
+    // Empty ruled lines and the blank tail of short sentences take no reading time.
+    readonly List<float[]> spans = new List<float[]>();
+    void Span(int row, RectangleF box) {
+        spans.Add(new float[] { row + box.Left/W, row + box.Right/W });
+    }
+
+    public List<float[]> Save(string id, string title, string note, string file) {
+        spans.Clear();
         if (String.IsNullOrWhiteSpace(title) || String.IsNullOrWhiteSpace(note))
             throw new Exception("Missing title or note for " + id);
         note = note.Replace("\r\n", "\n").Replace('\r', '\n');
-        int size = 50;
+        bool letter = id == "B08" || id == "Y16";
+        Color textInk = letter ? Color.FromArgb(43, 63, 119) : ink;
+        int size = letter ? 58 : 50;
         List<Line> lines;
         for (;; size -= 2) {
             lines = Wrap(note, size);
@@ -234,15 +249,16 @@ public sealed class DiaryPage : IDisposable {
                      id[0] == 'P' ? Color.FromArgb(176, 123, 148) : Color.FromArgb(219, 156, 54);
         Paper(rng);
         Sprig(tint, rng);
-        bool letter = id == "B08" || id == "Y16";
         if (letter) page.Save(System.IO.Path.ChangeExtension(file, "paper.png"), ImageFormat.Png);
-        int end = Left + title.Length * (letter ? 64 : 76);
+        int end = Left + title.Length * 76;
+        if (!letter)
         using (var highlight = new Pen(Color.FromArgb(94, tint), 19)) {
             g.DrawBezier(highlight, Left - 2, 153, Left + 47, 144, end - 66, 155, end + 10, 145);
             highlight.Width = 4;
             g.DrawBezier(highlight, Left + 18, 169, Left + 92, 158, end - 40, 162, end - 10, 160);
         }
-        Write(title, letter ? 64 : 76, new Rectangle(Left, 52, 887, 110), ink, 1.3f);
+        var heading = Write(title, letter ? 66 : 76, new Rectangle(Left, 52, 887, 110), textInk, 1.3f);
+        if (letter) Span(0, heading);
         int paragraphs = note.Split('\n').Length;
         bool space = lines.Count + paragraphs - 1 <= Rows && !note.Contains("\n\n");
         int row = 0;
@@ -252,16 +268,18 @@ public sealed class DiaryPage : IDisposable {
             if (row > 0 && space && line.Indent > 0) row++;
             int x = Left + line.Indent;
             int y = TopRule + Pitch * row + 8 + rng.Next(-2, 3);
-            if (!String.IsNullOrWhiteSpace(line.Text))
-                Write(line.Text, size, new Rectangle(x, y, Right - x + 6, Pitch - 16), ink, 0.94f);
+            if (!String.IsNullOrWhiteSpace(line.Text)) {
+                var box = Write(line.Text, size, new Rectangle(x, y, Right - x + 6, Pitch - 16), textInk, letter ? 1.5f : 0.94f);
+                if (letter) Span(row+1, box);
+            }
             if (letter) {
                 for (int i = 0; i < line.Text.Length; i++) {
                     if (line.Text[i] != '　') continue;
                     int start = i;
                     while (i+1 < line.Text.Length && line.Text[i+1] == '　') i++;
                     float left = x + g.MeasureString(line.Text.Substring(0,start), kaiFont, PointF.Empty, format).Width;
-                    float right = left + (i-start+1)*size;
-                    using (var pen = new Pen(Color.FromArgb(155, ink), 8)) {
+                    float right = x + g.MeasureString(line.Text.Substring(0,i+1), kaiFont, PointF.Empty, format).Width;
+                    using (var pen = new Pen(Color.FromArgb(155, textInk), 8)) {
                         pen.StartCap = pen.EndCap = LineCap.Round;
                         for (int j=0; j<9; j++)
                             g.DrawLine(pen,left+rng.Next(0,7),y+22+j*5,right-rng.Next(0,7),y+14+j*5+rng.Next(-2,3));
@@ -278,6 +296,7 @@ public sealed class DiaryPage : IDisposable {
             g.DrawBezier(pencil, hint.Left - 5, 1037, 1255, 1032, 1326, 1037, hint.Right + 4, 1032);
         page.Save(file, ImageFormat.Png);
         Console.WriteLine("{0}: {1} lines, {2}px", id, lines.Count, size);
+        return spans;
     }
 }
 '@
@@ -294,20 +313,25 @@ $gaps = @{
 
 [void][IO.Directory]::CreateDirectory($output)
 $renderer = [DiaryPage]::new($fontFile)
-$round = [DiaryPage]::new($roundFont)
+$pen = [DiaryPage]::new($penFont)
+$layout = [ordered]@{}
 try {
-    $renderer.KeyHint((Join-Path $output 'Key_E.png'))
+    if (!$LettersOnly) { $renderer.KeyHint((Join-Path $output 'Key_E.png')) }
     foreach ($memory in $memories) {
+        $letter = $memory.id -in 'B08','Y16'
+        if ($LettersOnly -and !$letter) { continue }
         $text = $memory.note
         foreach ($word in $gaps[$memory.id]) {
             if (!$text.Contains($word)) { throw "Missing clue in $($memory.id): $word" }
-            $blank = if ($memory.id -in 'B08','Y16') { '　' * $word.Length } else { '＿＿' }
+            $blank = if ($letter) { '　' * $word.Length } else { '＿＿' }
             $text = $text.Replace($word, $blank)
         }
-        $writer = if ($memory.id -in 'B08','Y16') { $round } else { $renderer }
-        $writer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
+        $writer = if ($letter) { $pen } else { $renderer }
+        $spans = $writer.Save($memory.id, $memory.name, $text, (Join-Path $output "$($memory.id).png"))
+        if ($letter) { $layout[$memory.id] = $spans.ToArray() }
     }
+    $layout | ConvertTo-Json -Depth 4 -Compress | Set-Content (Join-Path $output 'ink_spans.json') -Encoding Ascii
 } finally {
     $renderer.Dispose()
-    $round.Dispose()
+    $pen.Dispose()
 }
