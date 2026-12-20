@@ -20,20 +20,20 @@ import unreal as ue
 ROOT = '/Game/MemoryOrbs/haohao'
 GAME = ue.GameplayStatics
 
-DELETE_SECONDS = 2.60
-VOID_DARK_HOLD = 1.40
-PORTAL_FLASH_SECONDS = 0.48
-BOOT_SECONDS = 2.55
-LY_TYPE_START = 0.35
-LY_TYPE_END = 1.25
-WAKE_BLACK = 0.30
-WAKE_FADE_END = 1.35
-WAKE_LOOK_START = 0.55
-WAKE_LOOK_END = 2.15
-WAKE_SUB_START = 0.85
-WAKE_SUB_TYPE_END = 1.95
-WAKE_SUB_FADE_START = 3.20
-WAKE_DONE = 3.85
+DELETE_SECONDS = 5.20
+VOID_DARK_HOLD = 1.80
+PORTAL_FLASH_SECONDS = 0.55
+BOOT_SECONDS = 4.80
+LY_TYPE_START = 0.85
+LY_TYPE_END = 2.85
+WAKE_BLACK = 0.45
+WAKE_FADE_END = 1.55
+WAKE_LOOK_START = 0.65
+WAKE_LOOK_END = 2.35
+WAKE_SUB_START = 0.95
+WAKE_SUB_TYPE_END = 2.15
+WAKE_SUB_FADE_START = 3.60
+WAKE_DONE = 4.30
 
 
 def smooth(x):
@@ -42,27 +42,27 @@ def smooth(x):
 
 
 def delete_curve(t):
-    """Breathing-room deletion: brief initial shock, eerie half-beat hold, then cascade."""
+    """Breathing-room deletion: slow first removals, eerie half-beat hold, then cascade."""
     t = min(1., max(0., t))
     if t < 0.22:
-        return 0.08 * smooth(t / 0.22)
-    if t < 0.33:
-        return 0.08
-    u = (t - 0.33) / 0.67
-    return 0.08 + 0.92 * (u ** 1.65)
+        return 0.09 * smooth(t / 0.22)
+    if t < 0.35:
+        return 0.09
+    u = (t - 0.35) / 0.65
+    return 0.09 + 0.91 * (u ** 1.65)
 
 
 def boot_line_count(elapsed):
     """Authentic systemd burst pacing over 32 log lines in BOOT_SECONDS."""
     if elapsed <= 0.:
         return 0.
-    if elapsed < 0.45:
-        return 1. + (elapsed / 0.45) * 5.
-    if elapsed < 0.68:
+    if elapsed < 0.85:
+        return 1. + (elapsed / 0.85) * 5.
+    if elapsed < 1.35:
         return 6.
-    if elapsed < 1.75:
-        return 6. + ((elapsed - 0.68) / 1.07) * 18.
-    t = min(1., (elapsed - 1.75) / max(0.01, BOOT_SECONDS - 1.75))
+    if elapsed < 3.25:
+        return 6. + ((elapsed - 1.35) / 1.90) * 18.
+    t = min(1., (elapsed - 3.25) / max(0.01, BOOT_SECONDS - 3.25))
     return 24. + t * 8.
 
 
