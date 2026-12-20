@@ -34,6 +34,10 @@ LANDMINE_DISGUISE = {
     'X02': ('Y12', 'brightness'),  # 忘記存檔 -> takeout coffee
     'X03': ('B17', 'weather'),     # 作業中午十二點截止 -> hourglass
 }
+# Ultra-subtle low-volume preview sound cue for landmines (only plays once per preview, stops on leave/trigger).
+LANDMINE_TELL_SOUND = {
+    'X01': (ROOT + '/Sounds/S_X01_Keys', .14, .94),
+}
 
 
 def smooth(x):
@@ -50,7 +54,7 @@ def campus_targets(world):
 
 class LightPoints:
     """The same instances travel from the shell to the miniature, then to the campus."""
-    def __init__(self, actor, asset, color, mini_scale):
+    def __init__(self, actor, asset, color, mini_scale, tell_kind=None):
         source = SOURCES / (asset.get_name() + '.ply')
         raw = source.read_bytes().split(b'end_header\n', 1)[1]
         # The generators use the same 14-float layout and NanoGS axis conversion.
@@ -58,6 +62,9 @@ class LightPoints:
         rng = random.Random(asset.get_splat_count())
         self.points = []
         self.focus = None
+        self.tell_kind = tell_kind
+        self.tell_key = None
+        self.tell_jitter = []
         for i in rng.sample(range(asset.get_splat_count()), 256):
             y, nz, x = struct.unpack_from('<3f', raw, i * 56)
             target = ue.Vector(x, y, -nz) * (100. * mini_scale)
@@ -68,6 +75,8 @@ class LightPoints:
             curl = ue.Vector(-shell.y, shell.x, 0.) * .4
             delay = rng.uniform(0., .28)
             self.points.append((shell, target - shell, curl, delay, rng.uniform(.012, .023)))
+            if tell_kind:
+                self.tell_jitter.append(ue.Vector(rng.uniform(-1., 1.), rng.uniform(-1., 1.), rng.uniform(-1., 1.)))
         self.mesh = actor.call_method('AddComponentByClass', (
             ue.InstancedStaticMeshComponent.static_class(), False, ue.Transform(), False))
         self.mesh.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
@@ -80,20 +89,76 @@ class LightPoints:
         self.strength = None
         self.mesh.set_visibility(False)
 
-    def gather(self, focus, strength):
-        if self.focus == focus and self.strength == strength:
+    def _tell_state(self, now, strength):
+        if not self.tell_kind or now is None or strength < .25:
+            return None, 0.
+        if self.tell_kind == 'X01':
+            p = now % 2.9
+            if 2.35 <= p <= 2.53:
+                return ('X01_drop', int(p * 24.)), p
+            if 2.58 <= p <= 2.64:
+                return ('X01_blink', int(p * 24.)), p
+            # A few stray points continuously drift subtly out of place once close.
+            return ('X01_idle', int(now * 6.)), now
+        if self.tell_kind == 'X02':
+            p = now % 3.2
+            if 2.40 <= p <= 2.72:
+                return ('X02_fade', int(p * 20.)), p
+            return ('X02_idle', int(now * 6.)), now
+        if self.tell_kind == 'X03':
+            p = now % 1.0
+            if p <= .09:
+                return ('X03_tick', int(p * 30.)), p
+            if .16 <= p <= .21:
+                return ('X03_echo', int(p * 30.)), p
+            return None, 0.
+        return None, 0.
+
+    def gather(self, focus, strength, now=None):
+        tell_key, tell_t = self._tell_state(now, strength)
+        if self.focus == focus and self.strength == strength and self.tell_key == tell_key:
             return
         if self.strength != strength:
             self.material.set_scalar_parameter_value('Glow', 4. * strength)
             self.strength = strength
         self.focus = focus
+        self.tell_key = tell_key
         fade = 1.28 * smooth((focus - .53) / .4)
+        mode = tell_key[0] if tell_key else None
         transforms = []
-        for shell, delta, curl, delay, size in self.points:
+        for idx, (shell, delta, curl, delay, size) in enumerate(self.points):
             t = smooth((focus - delay) / .72)
             pos = shell + delta * t + curl * (4. * t * (1. - t))
             # Leave the silhouette readable before the NanoGS detail takes over.
             scale = size * strength * (1. + .55 * t - fade)
+            if mode:
+                jit = self.tell_jitter[idx]
+                if mode == 'X01_drop':
+                    if idx % 7 == 0:
+                        scale = 0.
+                    elif idx % 5 == 0:
+                        pos = pos + jit * 4.2
+                elif mode == 'X01_blink':
+                    if idx % 11 == 0:
+                        scale = 0.
+                elif mode == 'X01_idle':
+                    if idx % 29 == 0:
+                        drift = math.sin(tell_t * 2.1 + idx) * 3.8
+                        pos = pos + jit * drift
+                elif mode == 'X02_fade':
+                    if delay > .15:
+                        pos = pos + jit * (math.sin(tell_t * 36. + idx) * 2.4)
+                        scale *= .68
+                elif mode == 'X02_idle':
+                    if idx % 32 == 0:
+                        pos = pos + jit * (3.5 + math.sin(tell_t * 1.7 + idx) * 1.8)
+                elif mode == 'X03_tick':
+                    if idx % 6 == 0:
+                        pos = pos + jit * 3.4
+                        scale *= 1.18
+                elif mode == 'X03_echo':
+                    if idx % 9 == 0:
+                        pos = pos + jit * 1.8
             transforms.append(ue.Transform(location=pos, scale=ue.Vector(scale, scale, scale)))
         if self.mesh.get_instance_count():
             self.mesh.batch_update_instances_transforms(0, transforms, False, True, True)
@@ -186,9 +251,14 @@ class Fragment:
         self.mini = actor.get_editor_property('Mini')
         self.mini.set_absolute(False, True, True)
         self.mini.set_splat_asset(None)
-        self.mini.splat_scale = .48
+        self.base_splat_scale = .38 if self.orb_id == 'X02' else .48
+        self.mini.splat_scale = self.base_splat_scale
+        self.base_mini_loc = self.mini.get_editor_property('relative_location')
+        self.base_rotation = None
         self.mini.set_hidden_in_game(False)
         self.mini.set_visibility(True)
+        self.tell_sound_played = False
+        self.tell_audio = None
         self.asset = visual.get_editor_property('MiniSplat')
         if self.asset:
             scale = visual.get_editor_property('MiniScale')
@@ -208,7 +278,20 @@ class Fragment:
         self.radius = self.trigger.get_unscaled_sphere_radius()
         self.selected = None
 
+    def stop_tell_audio(self, fade=.22):
+        if self.tell_audio:
+            try:
+                if self.tell_audio.is_playing():
+                    if fade > 0.:
+                        self.tell_audio.fade_out(fade, 0.)
+                    else:
+                        self.tell_audio.stop()
+            except Exception:
+                pass
+            self.tell_audio = None
+
     def reset(self):
+        self.stop_tell_audio(0.)
         self.memory = self.source_memory
         self.actor.set_editor_property('Memory', self.source_memory)
         self.actor.set_actor_hidden_in_game(False)
@@ -218,11 +301,17 @@ class Fragment:
         self.material.set_scalar_parameter_value('Start', -20.)
         self.material.set_scalar_parameter_value('Picked', 1000000.)
         self.mini.set_splat_asset(None)
+        self.mini.set_visibility(True)
+        self.mini.splat_scale = self.base_splat_scale
+        self.mini.set_relative_location(self.base_mini_loc, False, True)
+        if self.base_rotation is not None:
+            self.mini.set_world_rotation(self.base_rotation, False, True)
         if self.lights:
             self.lights.mesh.set_visibility(False)
             self.lights.mesh.clear_instances()
             self.lights.focus = None
             self.lights.strength = None
+            self.lights.tell_key = None
         self.trigger.set_sphere_radius(self.radius, True)
         self.started = None
         self.finished = False
@@ -230,8 +319,41 @@ class Fragment:
         self.left_at = None
         self.selected = None
         self.preview_copy = None
+        self.tell_sound_played = False
 
-    def show_mini(self, age):
+    def apply_mini_tell(self, opacity, now):
+        scale = self.mini_size * opacity
+        vis = True
+        loc = self.base_mini_loc
+        rot = self.base_rotation
+        splat_scale = self.base_splat_scale
+        if self.is_landmine and now is not None and opacity > .25:
+            if self.orb_id == 'X01':
+                # Folder briefly flickers out or shifts sideways like a vanishing file.
+                p = now % 2.9
+                if (2.40 <= p <= 2.49) or (2.58 <= p <= 2.63):
+                    vis = False
+                elif (2.35 <= p < 2.40) or (2.49 < p < 2.58):
+                    loc = ue.Vector(self.base_mini_loc.x, self.base_mini_loc.y + 1.8, self.base_mini_loc.z)
+            elif self.orb_id == 'X02':
+                # Unsaved draft momentarily thins out and shrinks slightly before snapping back.
+                p = now % 3.2
+                if 2.45 <= p <= 2.68:
+                    splat_scale = .26
+                    scale = scale * .92
+            elif self.orb_id == 'X03':
+                # Hourglass gives a crisp clock-like yaw twitch every 2 seconds.
+                p = now % 2.0
+                if p <= .11 and rot is not None:
+                    rot = ue.Rotator(rot.roll, rot.pitch, rot.yaw + 4.2)
+        self.mini.set_visibility(vis)
+        self.mini.splat_scale = splat_scale
+        self.mini.set_relative_location(loc, False, True)
+        if rot is not None:
+            self.mini.set_world_rotation(rot, False, True)
+        self.mini.set_world_scale3d(scale)
+
+    def show_mini(self, age, now=None):
         eye = GAME.get_player_camera_manager(self.actor, 0).get_camera_location()
         center = self.mesh.get_world_location()
         distance = (center - eye).length()
@@ -242,11 +364,15 @@ class Fragment:
                 self.lights.mesh.set_visibility(False)
             return
         if not self.lights:
-            self.lights = LightPoints(self.actor, self.asset, self.memory.get_editor_property('MainColor'), self.mini_size.x)
+            tell_kind = self.orb_id if self.is_landmine else None
+            self.lights = LightPoints(
+                self.actor, self.asset, self.memory.get_editor_property('MainColor'),
+                self.mini_size.x, tell_kind=tell_kind)
             # Frame the first approach once, then let the player walk around the model.
             look = ue.MathLibrary.find_look_at_rotation(eye, center)
             yaw = 18. if self.number in ('08', '16') else 9.
             rotation = ue.Rotator(0., look.pitch + (68. if self.number == '08' else 0.), look.yaw + yaw)
+            self.base_rotation = rotation
             self.lights.mesh.set_world_rotation(rotation, False, True)
             self.mini.set_world_rotation(rotation, False, True)
         focus = 0.
@@ -257,14 +383,15 @@ class Fragment:
             focus = smooth(elapsed / GATHER_SECONDS)
             if self.finished:
                 focus *= 1. - smooth((age - elapsed) / RETURN_SECONDS)
-        self.lights.gather(focus, strength)
+        self.lights.gather(focus, strength, now)
         self.lights.mesh.set_visibility(strength > 0.)
         opacity = smooth((focus - .55) / .45)
         if opacity:
-            self.mini.set_world_scale3d(self.mini_size * opacity)
+            self.apply_mini_tell(opacity, now)
             self.mini.set_splat_asset(self.asset)
         elif self.mini.get_splat_asset():
             self.mini.set_splat_asset(None)
+            self.mini.set_visibility(True)
 
     def refresh_preview(self, receiver, show):
         pawn = GAME.get_player_pawn(self.actor, 0)
@@ -329,6 +456,7 @@ class Fragment:
 
         if self.is_landmine and story and story.get_editor_property('State') == 1 and story.get_editor_property('Memory') == self.memory:
             # Landmine triggered: cancel any disguised preview and hide miniature cleanly.
+            self.stop_tell_audio(0.)
             if self.started is not None and not self.finished:
                 self.finished = True
                 self.trigger.set_sphere_radius(self.radius, True)
@@ -340,6 +468,7 @@ class Fragment:
                     finally:
                         self.actor.set_editor_property('Memory', self.memory)
             self.mini.set_splat_asset(None)
+            self.mini.set_visibility(True)
             if self.lights:
                 self.lights.mesh.set_visibility(False)
             return True
@@ -358,6 +487,15 @@ class Fragment:
                 margin = pawn.get_movement_component().max_speed * EXIT_GRACE
                 self.trigger.set_sphere_radius(self.radius + margin, True)
         age = now - self.started if self.started is not None else None
+        if self.is_landmine and age is not None and not self.finished and not chosen and not self.tell_sound_played and age >= 1.15:
+            self.tell_sound_played = True
+            cue = LANDMINE_TELL_SOUND.get(self.orb_id)
+            if cue:
+                asset_path, vol, pitch = cue
+                snd = ue.load_asset(asset_path)
+                if snd:
+                    self.tell_audio = GAME.spawn_sound2d(
+                        self.actor, snd, volume_multiplier=vol, pitch_multiplier=pitch)
         if age is not None and not self.finished and not chosen:
             distance = (self.body.get_world_location() - self.trigger.get_world_location()).length()
             if distance <= self.boundary:
@@ -368,12 +506,13 @@ class Fragment:
             if expired or age >= PREVIEW_SECONDS:
                 self.finished = True
                 self.return_age = age
+                self.stop_tell_audio(.25)
                 self.material.set_scalar_parameter_value('Start', -20.)
                 self.trigger.set_sphere_radius(self.radius, True)
                 if self.actor.get_editor_property('bInside'):
                     self.refresh_preview(receiver, False)
         if not chosen or not self.lights:
-            self.show_mini(age)
+            self.show_mini(age, now)
         if chosen and age is not None:
             self.selected = now
             self.mini.set_splat_asset(None)
