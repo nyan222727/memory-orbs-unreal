@@ -57,20 +57,33 @@ return lerp(bg * (1-.75*edge), float3(.96,.96,.96), glyph);
 """
 
 
-def build():
-    if ue.EditorAssetLibrary.does_asset_exist(FOLDER + '/' + NAME):
+AFTER = """
+// Once the story door closes, only the study orbs write custom depth.
+float gray = dot(Scene.rgb, float3(.2126, .7152, .0722));
+bool keep = DoorDepth.r > 0 && DoorDepth.r < 20000 && DoorDepth.r <= WorldDepth.r + 45.;
+return keep ? Scene.rgb : gray.xxx;
+"""
+
+
+def build(after=False):
+    asset_name = 'M_X01_After' if after else NAME
+    if ue.EditorAssetLibrary.does_asset_exist(FOLDER + '/' + asset_name):
         raise RuntimeError('Material already exists')
     mat = ue.AssetToolsHelpers.get_asset_tools().create_asset(
-        NAME, FOLDER, ue.Material, ue.MaterialFactoryNew())
+        asset_name, FOLDER, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('material_domain', ue.MaterialDomain.MD_POST_PROCESS)
     mat.set_editor_property('blendable_location', ue.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
     mat.set_editor_property('blendable_priority', 100)
     pins = []
     sources = {}
-    for name, scene_id in [('Scene', ue.SceneTextureId.PPI_POST_PROCESS_INPUT0),
-                           ('DoorDepth', ue.SceneTextureId.PPI_CUSTOM_DEPTH),
-                           ('DoorOrigin', None), ('DoorAxis', None),
-                           ('Words', None), ('Blackout', None), ('Line', None)]:
+    entries = [('Scene', ue.SceneTextureId.PPI_POST_PROCESS_INPUT0),
+               ('DoorDepth', ue.SceneTextureId.PPI_CUSTOM_DEPTH)]
+    if after:
+        entries.append(('WorldDepth', ue.SceneTextureId.PPI_SCENE_DEPTH))
+    else:
+        entries.extend([('DoorOrigin', None), ('DoorAxis', None),
+                        ('Words', None), ('Blackout', None), ('Line', None)])
+    for name, scene_id in entries:
         pin = ue.CustomInput()
         pin.set_editor_property('input_name', name)
         pins.append(pin)
@@ -92,16 +105,17 @@ def build():
     node = EDIT.create_material_expression(mat, ue.MaterialExpressionCustom, -350, 0)
     node.set_editor_property('inputs', pins)
     node.set_editor_property('output_type', ue.CustomMaterialOutputType.CMOT_FLOAT3)
-    node.set_editor_property('code', CODE)
+    node.set_editor_property('code', AFTER if after else CODE)
     for name, src in sources.items():
         if not EDIT.connect_material_expressions(src, '', node, name):
             raise RuntimeError(name)
     if not EDIT.connect_material_property(node, '', ue.MaterialProperty.MP_EMISSIVE_COLOR):
-        raise RuntimeError(NAME)
+        raise RuntimeError(asset_name)
     EDIT.recompile_material(mat)
     if not ue.EditorAssetLibrary.save_loaded_asset(mat):
-        raise RuntimeError(NAME)
+        raise RuntimeError(asset_name)
 
 
 if __name__ == '__main__':
     build()
+    build(after=True)
