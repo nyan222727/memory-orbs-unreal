@@ -224,24 +224,24 @@
       "name": "rm -rf",
       "note": "我只是想刪掉一個資料夾。\n怎麼全部都不見了？",
       "type": "landmine",
-      "main": "P",
-      "rim": "R",
+      "main": "B",
+      "rim": "P",
       "effect": "pixel"
     },
     {
       "id": "X02",
-      "name": "地雷（待 haohao 填）",
+      "name": "忘記存檔",
       "type": "landmine",
-      "main": "B",
-      "rim": "P",
+      "main": "Y",
+      "rim": "B",
       "effect": "sketch"
     },
     {
       "id": "X03",
-      "name": "地雷（待 haohao 填）",
+      "name": "作業中午十二點截止",
       "type": "landmine",
-      "main": "R",
-      "rim": "G",
+      "main": "P",
+      "rim": "P",
       "effect": "invert"
     }
   ]

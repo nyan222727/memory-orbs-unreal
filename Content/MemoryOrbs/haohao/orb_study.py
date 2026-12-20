@@ -28,6 +28,12 @@ PREVIEW = {
     'Y13': 'color_temp', 'Y14': 'color_temp', 'Y15': 'color_temp', 'Y16': 'sound',
     'B17': 'weather', 'Y18': 'saturation', 'P19': 'weather', 'B20': 'weather',
 }
+# Disguise landmines as normal orbs (matching miniature + subtle single-use preview) until E is pressed.
+LANDMINE_DISGUISE = {
+    'X01': ('B20', 'color_temp'),  # rm -rf -> folder
+    'X02': ('Y12', 'brightness'),  # 忘記存檔 -> takeout coffee
+    'X03': ('B17', 'weather'),     # 作業中午十二點截止 -> hourglass
+}
 
 
 def smooth(x):
@@ -166,6 +172,14 @@ class Fragment:
                 raise RuntimeError(f'Missing imported memory for {orb_id}')
             actor.set_editor_property('Memory', self.memory)
         self.source_memory = self.memory
+        self.orb_id = orb_id
+        self.is_landmine = orb_id in LANDMINE_DISGUISE
+        self.preview_source = None
+        self.preview_field = None
+        self.preview_copy = None
+        if self.is_landmine:
+            cover_id, self.preview_field = LANDMINE_DISGUISE[orb_id]
+            self.preview_source = ue.load_asset(f'/Game/MemoryOrbs/Data/Orbs/DA_Orb_{cover_id}')
         material_name = f'MI_Orb_{self.number}' if self.number in ('01', '03', '08', '16') else 'M_OrbDust'
         self.mesh, self.material = orb_surface(actor, self.memory, material_name)
         self.mesh_collision = self.mesh.get_collision_enabled()
@@ -179,7 +193,8 @@ class Fragment:
         if self.asset:
             scale = visual.get_editor_property('MiniScale')
         else:
-            name = {'B08': 'GS_B08_Plane', 'Y16': 'GS_Y16_Train'}.get(orb_id, f'GS_{orb_id}')
+            mini_key = LANDMINE_DISGUISE[orb_id][0] if self.is_landmine else orb_id
+            name = {'B08': 'GS_B08_Plane', 'Y16': 'GS_Y16_Train'}.get(mini_key, f'GS_{mini_key}')
             self.asset = ue.load_asset(f'{ROOT}/MiniSplats/{name}')
             scale = .15
         self.targets = targets
@@ -214,6 +229,7 @@ class Fragment:
         self.return_age = None
         self.left_at = None
         self.selected = None
+        self.preview_copy = None
 
     def show_mini(self, age):
         eye = GAME.get_player_camera_manager(self.actor, 0).get_camera_location()
@@ -252,6 +268,31 @@ class Fragment:
 
     def refresh_preview(self, receiver, show):
         pawn = GAME.get_player_pawn(self.actor, 0)
+        if self.is_landmine:
+            if not self.preview_source or not self.preview_field:
+                return
+            if not show:
+                if self.preview_copy:
+                    try:
+                        self.actor.set_editor_property('Memory', self.preview_copy)
+                        self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
+                    finally:
+                        self.actor.set_editor_property('Memory', self.memory)
+                self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
+                return
+            # Borrow one subtle preview parameter while keeping actor.Memory on the landmine for E.
+            self.preview_copy = ue.SystemLibrary.duplicate_object(self.preview_source, self.actor)
+            self.preview_copy.set_editor_property('ProvidedMask', BITS[self.preview_field])
+            self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
+            try:
+                self.actor.set_editor_property('Memory', self.preview_copy)
+                receiver.set_editor_property('PreviewCount', 1)
+                self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
+            finally:
+                receiver.set_editor_property('PreviewCount', 0)
+                self.actor.set_editor_property('Memory', self.memory)
+            return
+
         self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
         if not show:
             self.actor.call_method('ReceiveActorBeginOverlap', (pawn,))
@@ -274,7 +315,7 @@ class Fragment:
             receiver.set_editor_property('PreviewCount', 0)
             self.memory.set_editor_property('ProvidedMask', full_mask)
 
-    def update(self, now, receiver):
+    def update(self, now, receiver, story=None):
         if self.selected is not None:
             t = min(1., (now - self.selected) / SCATTER_SECONDS)
             if t == 1.:
@@ -284,6 +325,23 @@ class Fragment:
                 self.actor.set_actor_enable_collision(False)
                 return False
             self.lights.scatter(t)
+            return True
+
+        if self.is_landmine and story and story.get_editor_property('State') == 1 and story.get_editor_property('Memory') == self.memory:
+            # Landmine triggered: cancel any disguised preview and hide miniature cleanly.
+            if self.started is not None and not self.finished:
+                self.finished = True
+                self.trigger.set_sphere_radius(self.radius, True)
+                if self.preview_copy:
+                    pawn = GAME.get_player_pawn(self.actor, 0)
+                    try:
+                        self.actor.set_editor_property('Memory', self.preview_copy)
+                        self.actor.call_method('ReceiveActorEndOverlap', (pawn,))
+                    finally:
+                        self.actor.set_editor_property('Memory', self.memory)
+            self.mini.set_splat_asset(None)
+            if self.lights:
+                self.lights.mesh.set_visibility(False)
             return True
 
         inside = self.actor.get_editor_property('bInside')
@@ -475,7 +533,9 @@ def scatter_memories(actors, pawn):
     # The map's surveyed clearings are at least 538 cm apart. Keep both
     # 190 cm triggers plus the pawn radius clear even at maximum jitter.
     anchors = [actor.get_actor_location() for actor in actors]
-    # Reserve the two closest clearings in front of spawn for the demo.
+    # Reserve the two closest clearings in front of spawn for the demo,
+    # and swap B20 in place for disguised X01 so total orbs remain 20.
+    x01_mem = ue.load_asset('/Game/MemoryOrbs/Data/Orbs/DA_Orb_X01')
     spawn = pawn.get_actor_transform()
     def local(point):
         return spawn.inverse_transform_location(point)
@@ -489,6 +549,11 @@ def scatter_memories(actors, pawn):
     random.shuffle(anchors)
     for actor in actors:
         orb_id = str(actor.get_editor_property('Memory').get_editor_property('OrbId'))
+        if orb_id == 'B20' and x01_mem:
+            actor.set_editor_property('Memory', x01_mem)
+            actor.set_actor_location(ue.Vector(-720., 275., 210.), False, True)
+            anchors.pop()
+            continue
         if orb_id in demo:
             actor.set_actor_location(demo[orb_id], False, True)
             continue
@@ -594,9 +659,10 @@ class Study:
             now = GAME.get_time_seconds(world)
             rebooting = self.void.is_overlay_active() if self.void else False
             nearby = self.void.nearby() if self.void else False
+            story = self.diary.story if self.diary else None
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]
-                if not fragment.update(now, self.receiver):
+                if not fragment.update(now, self.receiver, story):
                     self.fragments.pop(i)
                 elif not rebooting and fragment.started is not None and fragment.actor.get_editor_property('bInside'):
                     nearby = True
