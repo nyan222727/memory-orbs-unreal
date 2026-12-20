@@ -543,17 +543,22 @@ class Study:
             self.receiver = None
             self.diary = None
             self.void = None
-            if not world or GAME.get_current_level_name(world) not in LEVELS:
+            if not world:
                 return
-            cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
+            level_name = GAME.get_current_level_name(world)
             receiver_cls = ue.load_class(None, '/Game/MemoryOrbs/Blueprints/BP_MemoryReceiver.BP_MemoryReceiver_C')
             self.receiver = GAME.get_actor_of_class(world, receiver_cls)
+            if not self.receiver:
+                return
+            cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
             # Normal overlaps enable E. Only the first entry gets a clue.
             self.receiver.set_editor_property('PreviewCount', 0)
             self.receiver.set_editor_property('PreviewSeconds', RETURN_SECONDS)
             # The original level's night-light controller isn't in this study.
-            pp = self.receiver.get_component_by_class(ue.PostProcessComponent)
-            pp.add_or_update_blendable(ue.load_asset('/Game/MemoryOrbs/Materials/M_PP_NightLights_Ground'), 0.)
+            if level_name in LEVELS:
+                pp = self.receiver.get_component_by_class(ue.PostProcessComponent)
+                if pp:
+                    pp.add_or_update_blendable(ue.load_asset('/Game/MemoryOrbs/Materials/M_PP_NightLights_Ground'), 0.)
             # The template's flying pawn also binds E to ascend.
             pawn = GAME.get_player_pawn(world, 0)
             self.spawn_location = pawn.get_actor_location()
@@ -572,16 +577,22 @@ class Study:
                 movement.max_speed = 225.
             self.diary = Diary(world, pawn)
             actors = GAME.get_all_actors_of_class(world, cls)
-            if GAME.get_current_level_name(world) == 'L_OrbExplore':
+            if level_name == 'L_OrbExplore':
                 scatter_memories(actors, pawn)
-                self.void = VoidMemory(world, pawn, self.diary.story, cls, on_reboot=self.reboot_campus)
-                orb_surface(self.void.orb, self.void.memory, 'M_OrbDust')
-            targets = campus_targets(world)
-            self.fragments = [Fragment(actor, targets) for actor in actors]
+            if self.diary.story:
+                self.void = VoidMemory(
+                    world, pawn, self.diary.story, cls,
+                    on_reboot=self.reboot_campus,
+                    allow_spawn=(level_name == 'L_OrbExplore'),
+                )
+                if self.void.orb and self.void.spawned:
+                    orb_surface(self.void.orb, self.void.memory, 'M_OrbDust')
+            targets = campus_targets(world) if level_name in LEVELS else []
+            self.fragments = [Fragment(actor, targets) for actor in actors] if level_name in LEVELS else []
             self.all_fragments = list(self.fragments)
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
-            rebooting = self.void.is_rebooting() if self.void else False
+            rebooting = self.void.is_overlay_active() if self.void else False
             nearby = self.void.nearby() if self.void else False
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]

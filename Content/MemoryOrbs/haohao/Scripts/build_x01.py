@@ -1,13 +1,44 @@
-"""Create/update the editor study's X01 void, deletion, terminal door, and reboot post-processes in UE 5.6."""
+"""Create/update the editor study's X01 void, deletion, glowing green door, and reboot post-processes in UE 5.6."""
 import unreal as ue
 
 EDIT = ue.MaterialEditingLibrary
 FOLDER = '/Game/MemoryOrbs/haohao/Materials'
 NAME = 'M_Landmine_Void'
 
+SUBTITLE_HELPER = """
+// Teammate-aligned bottom subtitle (y=88%, refined soft dark outline, left-to-right typewriter).
+if (Line > .5 && SubAlpha > .001) {
+    float2 size = View.ViewSizeAndInvSize.xy;
+    float span = min(size.x * .96, size.y * 1.15);
+    float rowH = span * .125;
+    float2 uv = (vuv - float2(.5, .88)) * size / float2(span, rowH);
+    if (abs(uv.x) < .5 && abs(uv.y) < .5) {
+        float rowIdx = floor(Line - .5);
+        float2 suv = float2(uv.x + .5, (rowIdx + uv.y + .5) * .25);
+        float revealMask = 1. - smoothstep(Reveal - .012, Reveal + .004, suv.x);
+        float2 d = float2(1.0, 2.0) / span;
+        float glyph = 0;
+        [unroll] for (int y = -1; y <= 1; ++y) {
+            [unroll] for (int x = -1; x <= 1; ++x)
+                glyph += Texture2DSampleLevel(Words, WordsSampler, suv + d * float2(x, y) / 3., 0).r;
+        }
+        glyph = saturate(glyph / 7.5) * revealMask;
+        float edge = 0;
+        [unroll] for (int ey = -1; ey <= 1; ++ey) {
+            [unroll] for (int ex = -1; ex <= 1; ++ex)
+                edge = max(edge, Texture2DSampleLevel(Words, WordsSampler, suv + d * float2(ex, ey) * 1.35, 0).r);
+        }
+        edge *= revealMask;
+        bg = lerp(bg, bg * (1. - .82 * edge), SubAlpha);
+        bg = lerp(bg, float3(.96, .96, .96), glyph * SubAlpha);
+    }
+}
+"""
+
 CODE = """
-// Progressive world-locked chunk deletion during rm -rf, then pitch-black void
-// with a Ly/i3 terminal-styled login door and two-line inner monologue.
+// Progressive world-locked chunk deletion during rm -rf, pitch-black void with
+// a pure luminous terminal-green light door (twin to the white ending door),
+// and teammate-style bottom typewriter subtitles + subtle [ Enter ] prompt.
 float3 bg = Scene.rgb;
 float2 vuv = GetViewportUV(Parameters);
 float2 ndc = vuv * float2(2,-2) + float2(-1,1);
@@ -16,33 +47,23 @@ if (Blackout > .5) {
     bg = 0;
     float z = DoorDepth.r;
     if (z > 0 && z < 20000) {
-        // Project the Ly/i3 terminal login door onto the actual story door mesh.
+        // Pure glowing terminal-green light door matching the white ending door aesthetic.
         float3 world = mul(float4(ndc*z,z,1),PrimaryView.ScreenToTranslatedWorld).xyz
                      - DFDemote(PrimaryView.PreViewTranslation);
         float3 p = world - DoorOrigin.rgb;
         float x = dot(p, DoorAxis.rgb);
         float h = p.z;
-        float border = min(60-abs(x), 225-h);
-        float aa = max(.65, z/View.ViewSizeAndInvSize.x);
-        float outer = 1-smoothstep(2.6-aa, 2.6+aa, border);
-        float inner = 1-smoothstep(.9, 1.1+aa, abs(border-8.5));
-        float light = saturate(h/225.);
-        float scan = .94 + .06 * sin(h * 1.4);
-        // Dark obsidian terminal interior with crisp white box frame and systemd-green accent.
-        bg = lerp(float3(.010,.020,.014), float3(.028,.055,.038), light) * scan;
-        // Minimalist Ly-inspired TUI box details inside the door face.
-        float innerBox = min(44-abs(x), min(186-h, h-88));
-        float boxLine = 1-smoothstep(.7, 1.0+aa, abs(innerBox));
-        float divLine = (abs(x) < 38.) ? (1-smoothstep(.7, 1.0+aa, abs(h-164.))) : 0.;
-        float row1 = (x > -34. && x < -12.) ? (1-smoothstep(1.2, 1.6+aa, abs(h-142.))) : 0.;
-        float row2 = (x > -34. && x < -6.)  ? (1-smoothstep(1.2, 1.6+aa, abs(h-124.))) : 0.;
-        float row3 = (x > -34. && x < -14.) ? (1-smoothstep(1.2, 1.6+aa, abs(h-106.))) : 0.;
-        float cur  = (Cursor > .5 && x > -6. && x < 10. && h > 103. && h < 107.) ? 1. : 0.;
-        bg = lerp(bg, float3(.16,.88,.34), inner * .88);
-        bg = lerp(bg, float3(.78,.86,.80), max(boxLine * .55, divLine * .38));
-        bg = lerp(bg, float3(.86,.90,.88), max(max(row1, row2), row3) * .65);
-        bg = lerp(bg, float3(.24,.96,.42), cur);
-        bg = lerp(bg, float3(.94,.97,.95), outer);
+        float nx = abs(x) / 60.;
+        float ny = saturate(h / 225.);
+        float core = saturate(1. - length(float2(nx * .75, (ny - .52) * 1.05)));
+        float border = min(60. - abs(x), 225. - h);
+        float aa = max(.65, z / View.ViewSizeAndInvSize.x);
+        float rim = 1. - smoothstep(2.0 - aa, 5.5 + aa, border);
+        float3 deepGreen = float3(.12, .72, .30);
+        float3 glowGreen = float3(.36, .98, .54);
+        float3 hotCenter = float3(.76, 1.0, .82);
+        bg = lerp(deepGreen, glowGreen, saturate(.35 + .65 * core + .15 * ny));
+        bg = lerp(bg, hotCenter, pow(core, 2.2) * .62 + rim * .45);
     }
 } else if (DeleteProgress > .001) {
     float z = WorldDepth.r;
@@ -62,40 +83,56 @@ if (Blackout > .5) {
     }
     if (thresh < DeleteProgress) bg = 0;
 }
-
-if (Line < .5) return bg;
-
-// The two rows share a 2048 x 512 mask. Keep type size relative to height,
-// with a width cap for narrow windows. Sample inside this viewport only.
-float2 size = View.ViewSizeAndInvSize.xy;
-float span = min(size.x * .88, size.y * .59);
-float2 uv = (vuv - float2(.5,.78)) * size / float2(span,span*.25);
-if (abs(uv.x) >= .5 || abs(uv.y) >= .25) return bg;
-uv += float2(.5, Line > 1.5 ? .75 : .25);
-// Runtime PNGs have no mip chain. Integrate over each output pixel.
-float2 d = float2(1.0,4.0) / span;
-float glyph = 0;
-[unroll] for (int y = -1; y <= 1; ++y) {
-    [unroll] for (int x = -1; x <= 1; ++x)
-        glyph += Texture2DSampleLevel(Words, WordsSampler, uv+d*float2(x,y)/3., 0).r;
+""" + SUBTITLE_HELPER + """
+// Subtle minimal "[ Enter ]" prompt below the first line while awaiting player's Enter.
+if (EnterHint > .001) {
+    float2 size = View.ViewSizeAndInvSize.xy;
+    float span = min(size.x * .96, size.y * 1.15);
+    float rowH = span * .125;
+    float2 uv = (vuv - float2(.5, .945)) * size / float2(span, rowH);
+    if (abs(uv.x) < .5 && abs(uv.y) < .5) {
+        float2 suv = float2(uv.x + .5, (3. + uv.y + .5) * .25);
+        float2 d = float2(1.0, 2.0) / span;
+        float glyph = 0;
+        [unroll] for (int y = -1; y <= 1; ++y) {
+            [unroll] for (int x = -1; x <= 1; ++x)
+                glyph += Texture2DSampleLevel(Words, WordsSampler, suv + d * float2(x, y) / 3., 0).r;
+        }
+        glyph = saturate(glyph / 7.5);
+        float edge = max(max(Texture2DSampleLevel(Words, WordsSampler, suv + d, 0).r,
+                             Texture2DSampleLevel(Words, WordsSampler, suv - d, 0).r),
+                         max(Texture2DSampleLevel(Words, WordsSampler, suv + float2(d.x, -d.y), 0).r,
+                             Texture2DSampleLevel(Words, WordsSampler, suv + float2(-d.x, d.y), 0).r));
+        bg = lerp(bg, bg * (1. - .78 * edge), EnterHint);
+        bg = lerp(bg, float3(.72, .98, .78), glyph * EnterHint);
+    }
 }
-glyph = saturate(glyph / 7.5);
-float edge = max(max(Texture2DSampleLevel(Words, WordsSampler, uv+d, 0).r,
-                     Texture2DSampleLevel(Words, WordsSampler, uv-d, 0).r),
-                 max(Texture2DSampleLevel(Words, WordsSampler, uv+float2(d.x,-d.y), 0).r,
-                     Texture2DSampleLevel(Words, WordsSampler, uv+float2(-d.x,d.y), 0).r));
-return lerp(bg * (1-.75*edge), float3(.96,.96,.96), glyph);
+return bg;
 """
 
 
 AFTER = """
-// Post-door Linux reboot overlay:
-// Mode 1 = systemd [ OK ] boot log scroll (1920x2160, 48 line slots, 24 visible)
-// Mode 2 = Ly 1.4.1 (i3) TUI login screen (1920x1080) with animated password & cursor
-// Mode 3 = pure black frame while campus resets before cut-in
+// Post-door Linux reboot & teammate-aligned wake-up overlay:
+// Mode 1 = Soft terminal-green portal flash fading to black (Progress = 0..1)
+// Mode 2 = systemd [ OK ] boot log scroll (1920x2160, 48 line slots, 24 visible)
+// Mode 3 = Ly 1.4.1 (i3) TUI login screen (1920x1080) with animated password, cursor & Enter hint
+// Mode 4 = Smooth wake-up fade-in from black (Fade 1->0) + bottom typewriter subtitle (Line=3)
 float2 vuv = GetViewportUV(Parameters);
-if (Mode > 2.5) return float3(0,0,0);
 if (Mode < .5) return Scene.rgb;
+
+if (Mode < 1.5) {
+    // Soft green portal engulf -> black transition (twin to white ending door flash).
+    float p = saturate(Progress);
+    float3 flash = float3(.24, .92, .44);
+    float3 inFlash = lerp(Scene.rgb, flash, smoothstep(0., .32, p));
+    return lerp(inFlash, float3(0,0,0), smoothstep(.28, 1., p));
+}
+
+if (Mode > 3.5) {
+    float3 bg = lerp(Scene.rgb, float3(0,0,0), saturate(Fade));
+""" + SUBTITLE_HELPER + """
+    return bg;
+}
 
 // Fit 16:9 console cleanly inside any viewport aspect ratio with black pillar/letterbox.
 float2 size = View.ViewSizeAndInvSize.xy;
@@ -111,7 +148,7 @@ if (aspect > target) {
 }
 if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return float3(0,0,0);
 
-if (Mode < 1.5) {
+if (Mode < 2.5) {
     float shown = floor(clamp(Progress, 0., 36.));
     float topLine = max(0., shown - 24.);
     float lineIdx = topLine + uv.y * 24.;
@@ -130,6 +167,10 @@ if (px.y >= 660. && px.y <= 704. && px.x >= 844. && px.x <= 1060.) {
         col = float3(.94, .94, .94);
     }
 }
+// Bottom-right "Press Enter to login" gently appears only once password is ready.
+if (px.y >= 1020. && px.x >= 1580.) {
+    col *= saturate(EnterHint);
+}
 return col;
 """
 
@@ -146,9 +187,15 @@ def _configure(mat, after=False):
             ('Scene', ue.SceneTextureId.PPI_POST_PROCESS_INPUT0),
             ('BootLog', 'tex'),
             ('LoginUI', 'tex'),
+            ('Words', 'tex'),
             ('Mode', 'scalar'),
             ('Progress', 'scalar'),
             ('Cursor', 'scalar'),
+            ('Fade', 'scalar'),
+            ('EnterHint', 'scalar'),
+            ('Line', 'scalar'),
+            ('Reveal', 'scalar'),
+            ('SubAlpha', 'scalar'),
         ]
     else:
         entries = [
@@ -161,7 +208,9 @@ def _configure(mat, after=False):
             ('Blackout', 'scalar'),
             ('DeleteProgress', 'scalar'),
             ('Line', 'scalar'),
-            ('Cursor', 'scalar'),
+            ('Reveal', 'scalar'),
+            ('SubAlpha', 'scalar'),
+            ('EnterHint', 'scalar'),
         ]
     white_tex = ue.load_asset('/Engine/EngineResources/WhiteSquareTexture')
     for name, kind in entries:
@@ -176,7 +225,7 @@ def _configure(mat, after=False):
             cls = ue.MaterialExpressionTextureObjectParameter
         else:
             cls = ue.MaterialExpressionScalarParameter
-        src = EDIT.create_material_expression(mat, cls, -750, len(pins) * 160 - 600)
+        src = EDIT.create_material_expression(mat, cls, -750, len(pins) * 150 - 700)
         sources[name] = src
         if isinstance(kind, ue.SceneTextureId):
             src.set_editor_property('scene_texture_id', kind)

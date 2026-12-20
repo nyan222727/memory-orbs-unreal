@@ -90,9 +90,10 @@ try {
     $g2.Clear([Drawing.Color]::Black)
     $g2.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 
-    # Top bar & bottom-left Ly version (matching reference photo)
+    # Top bar & bottom-left Ly version + subtle bottom-right Enter login hint
     $g2.DrawString('F1 shutdown  F2 reboot  F7 toggle password  F5 decrease brightness  F6 increase brightness', $fTop, $brW, 18, 12, $fmt)
     $g2.DrawString('Ly version 1.4.1', $fTop, $brW, 18, 1038, $fmt)
+    $g2.DrawString('Press Enter to login', $fTop, $brW, 1620, 1038, $fmt)
 
     # Center white outline box (matching reference proportions)
     $bx = 590; $by = 290; $bw = 740; $bh = 470
