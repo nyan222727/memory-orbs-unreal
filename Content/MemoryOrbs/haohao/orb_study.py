@@ -540,6 +540,47 @@ class Diary:
         self.hint = False
         self.key_texture = None
         self.letter = None
+        self.close_hint = None
+        self.paper_sound = ue.load_asset(ROOT + '/Sounds/S_Diary_Paper')
+        self.spans_cache = None
+
+    def ensure_key_texture(self):
+        if not self.key_texture:
+            self.key_texture = ue.RenderingLibrary.import_file_as_texture2d(
+                self.pawn, str(SOURCES / 'Diary' / 'Key_E.png'))
+        return self.key_texture
+
+    def show_close_hint(self, visible):
+        if not visible:
+            if self.close_hint:
+                self.close_hint.set_visibility(False)
+            return
+        if not self.close_hint:
+            self.close_hint = self.pawn.call_method('AddComponentByClass', (
+                ue.StaticMeshComponent.static_class(), False, ue.Transform(), False))
+            self.close_hint.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+            self.close_hint.set_cast_shadow(False)
+            self.close_hint.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Plane'))
+            self.close_hint.set_absolute(True, True, True)
+            mat = self.close_hint.create_dynamic_material_instance(
+                0, ue.load_asset('/Game/MemoryOrbs/Materials/M_Ticket'))
+            mat.set_texture_parameter_value('Face', self.ensure_key_texture())
+        self.close_hint.set_visibility(True)
+        camera = GAME.get_player_camera_manager(self.pawn, 0)
+        rot = camera.get_camera_rotation()
+        width, height = self.pc.get_viewport_size()
+        if not width or not height:
+            return
+        distance = 37.
+        span = 2. * distance * math.tan(math.radians(camera.get_fov_angle() / 2.))
+        aspect = height / width
+        size = span * min(40, max(24, height * .046)) / width / 100.
+        offset = ue.Vector(distance, 0, -.442 * span * aspect)
+        location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
+        facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
+        orientation = ue.MathLibrary.compose_rotators(facing, rot)
+        self.close_hint.set_world_transform(ue.Transform(
+            location=location, rotation=orientation, scale=ue.Vector(size, size, 1)), False, True)
 
     def display(self, texture):
         if not self.page:
@@ -559,20 +600,27 @@ class Diary:
         path = SOURCES / 'Diary' / (str(memory.get_editor_property('OrbId')) + '.png')
         self.display(ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path)))
         self.letter = None
-        if path.stem in ('B08', 'Y16'):
-            blank = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(path.with_suffix('.paper.png')))
+        self.show_close_hint(False)
+        if self.spans_cache is None:
+            spans_file = path.with_name('ink_spans.json')
+            self.spans_cache = json.loads(spans_file.read_text(encoding='ascii')) if spans_file.exists() else {}
+        paper_path = path.with_suffix('.paper.png')
+        if paper_path.exists() and path.stem in self.spans_cache:
+            blank = ue.RenderingLibrary.import_file_as_texture2d(self.pawn, str(paper_path))
             self.letter = self.page.create_dynamic_material_instance(0, ue.load_asset(ROOT + '/Materials/M_DiaryLetter'))
             self.letter.set_texture_parameter_value('Face', self.paper.get_texture_parameter_value('Face'))
             self.letter.set_texture_parameter_value('Blank', blank)
             self.closing = None
             self.shown = GAME.get_real_time_seconds(self.pawn)
-            spans = json.loads(path.with_name('ink_spans.json').read_text(encoding='ascii'))[path.stem]
+            spans = self.spans_cache[path.stem]
             self.lines = []
             self.duration = .45
             for left, right in spans:
                 # Advance at constant pen speed, skipping the blank end of each line.
                 self.lines.append((self.duration, left, right))
-                self.duration += (right - left) / self.PEN_SPEED + .55
+                self.duration += (right - left) / self.PEN_SPEED + .50
+        if self.paper_sound:
+            GAME.play_sound2d(self.pawn, self.paper_sound, volume_multiplier=.20, pitch_multiplier=1.0)
         self.memory = memory
         self.reading = True
         self.opened = GAME.get_time_seconds(self.pawn)
@@ -596,21 +644,21 @@ class Diary:
         if hint != self.hint:
             self.hint = hint
             if hint:
-                if not self.key_texture:
-                    self.key_texture = ue.RenderingLibrary.import_file_as_texture2d(
-                        self.pawn, str(SOURCES / 'Diary' / 'Key_E.png'))
-                self.display(self.key_texture)
+                self.display(self.ensure_key_texture())
             else:
                 self.page.set_visibility(False)
         if hint:
+            self.show_close_hint(False)
             self.position(True, 0.)
             return
         if state != 2:
+            self.show_close_hint(False)
             return
         memory = self.note.get_editor_property('Memory')
         if memory and memory != self.memory and memory == self.story.get_editor_property('Receiver').get_editor_property('IncomingMemory'):
             self.open(memory)
         if not self.reading:
+            self.show_close_hint(False)
             return
         age = now - self.opened
         if self.letter:
@@ -618,17 +666,20 @@ class Diary:
             elapsed = GAME.get_real_time_seconds(self.pawn) - self.shown
             if age > .45 and self.closing is None and self.pc.was_input_key_just_pressed(self.key):
                 self.closing = elapsed
+                if self.paper_sound:
+                    GAME.play_sound2d(self.pawn, self.paper_sound, volume_multiplier=.13, pitch_multiplier=.88)
             fade = smooth((elapsed - self.closing) / .55) if self.closing is not None else 0.
-            self.letter.set_scalar_parameter_value('Opacity', smooth(elapsed / .8) * (1. - fade))
+            self.letter.set_scalar_parameter_value('Opacity', smooth(elapsed / .85) * (1. - fade))
             self.letter.set_scalar_parameter_value('Reveal', self.ink_position(elapsed))
-            self.position(False, elapsed)
+            self.position(False, elapsed, fade)
+            self.show_close_hint(elapsed >= self.duration and self.closing is None)
             close = fade >= 1.
         else:
             self.position(False, age)
             close = age > .45 and self.pc.was_input_key_just_pressed(self.key)
         self.handle_input(age, close)
 
-    def position(self, hint, age):
+    def position(self, hint, age, fade=0.):
         camera = GAME.get_player_camera_manager(self.pawn, 0)
         rot = camera.get_camera_rotation()
         width, height = self.pc.get_viewport_size()
@@ -644,10 +695,15 @@ class Diary:
             size = span * min(.86, 1.12 * aspect) / 100.
             offset = ue.Vector(distance, 0, -span * (1. - smooth(age / .45)))
             if self.letter:
-                pan = smooth((age - .7) / (self.duration - .7))
-                size = span * min(.84, (1.32 - .20 * pan) * aspect) / 100.
-                offset = ue.Vector(distance, 0, span * aspect * (-.09 + .12 * pan))
-                rot = ue.MathLibrary.compose_rotators(ue.Rotator(-5., 0., 0.), rot)
+                pan = smooth((age - .7) / max(.5, self.duration - .7))
+                # Gentle handheld lift-in, subtle breathing sway while reading, soft lower-out on close.
+                lift = (1. - smooth(age / .85)) * -1.05
+                breathe = math.sin(age * 1.15) * .08
+                lower = -fade * 1.35
+                sway = math.sin(age * .85) * .25
+                size = span * min(.84, (1.30 - .18 * pan) * aspect) / 100.
+                offset = ue.Vector(distance, 0, span * aspect * (-.08 + .11 * pan) + lift + breathe + lower)
+                rot = ue.MathLibrary.compose_rotators(ue.Rotator(-4.5 + sway, 0., 0.), rot)
         location = camera.get_camera_location() + rot.quaternion().rotate_vector(offset)
         facing = ue.MathLibrary.make_rot_from_xz(ue.Vector(0, 1, 0), ue.Vector(-1, 0, 0))
         orientation = ue.MathLibrary.compose_rotators(facing, rot)
@@ -660,6 +716,7 @@ class Diary:
         # delay while reading; Slate input still runs while the world is paused.
         if close:
             self.page.set_visibility(False)
+            self.show_close_hint(False)
             self.reading = False
             self.pc.set_ignore_move_input(False)
             self.pc.set_ignore_look_input(False)
@@ -726,6 +783,7 @@ class Study:
             self.diary.hint = False
             if self.diary.page:
                 self.diary.page.set_visibility(False)
+            self.diary.show_close_hint(False)
         base = self.receiver.get_editor_property('BaseMemory')
         if base:
             old_t = self.receiver.get_editor_property('TransitionSeconds')
