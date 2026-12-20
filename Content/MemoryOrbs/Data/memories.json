@@ -221,7 +221,8 @@
     },
     {
       "id": "X01",
-      "name": "地雷（待 haohao 填）",
+      "name": "rm -rf",
+      "note": "我只是想刪掉一個資料夾。\n怎麼全部都不見了？",
       "type": "landmine",
       "main": "P",
       "rim": "R",

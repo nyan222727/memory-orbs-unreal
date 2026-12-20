@@ -14,6 +14,7 @@ EDITOR = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 
 
 SOURCES = Path(__file__).parent / 'Sources'
+VoidMemory = runpy.run_path(str(SOURCES.parent / 'void_memory.py'))['VoidMemory']
 PREVIEW_SECONDS = 5.
 GATHER_SECONDS = 1.5
 EXIT_GRACE = .3
@@ -131,6 +132,21 @@ class LightPoints:
         self.mesh.batch_update_instances_transforms(0, transforms, False, True, True)
 
 
+def orb_surface(actor, memory, material_name):
+    mesh = actor.get_editor_property('OrbMesh')
+    source = ue.load_asset(f'{ROOT}/Materials/{material_name}')
+    material = mesh.create_dynamic_material_instance(0, source)
+    color = memory.get_editor_property('MainColor')
+    rim = memory.get_editor_property('RimColor')
+    material.set_vector_parameter_value('Body', ue.LinearColor(color.r, color.g, color.b, 1.))
+    material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r, rim.g, rim.b, 1.))
+    material.set_scalar_parameter_value('Start', -20.)
+    mesh.set_cull_distance(1450.)
+    for layer in ('Dots', 'Glow'):
+        actor.get_editor_property(layer).set_hidden_in_game(True)
+    return mesh, material
+
+
 class Fragment:
     def __init__(self, actor, targets):
         self.actor = actor
@@ -149,17 +165,8 @@ class Fragment:
             if not self.memory:
                 raise RuntimeError(f'Missing imported memory for {orb_id}')
             actor.set_editor_property('Memory', self.memory)
-        self.mesh = actor.get_editor_property('OrbMesh')
         material_name = f'MI_Orb_{self.number}' if self.number in ('01', '03', '08', '16') else 'M_OrbDust'
-        source = ue.load_asset(f'{ROOT}/Materials/{material_name}')
-        self.material = self.mesh.create_dynamic_material_instance(0, source)
-        color = self.memory.get_editor_property('MainColor')
-        rim = self.memory.get_editor_property('RimColor')
-        self.material.set_vector_parameter_value('Body', ue.LinearColor(color.r, color.g, color.b, 1.))
-        self.material.set_vector_parameter_value('Spark', ue.LinearColor(rim.r, rim.g, rim.b, 1.))
-        self.mesh.set_cull_distance(1450.)
-        for layer in ('Dots', 'Glow'):
-            actor.get_editor_property(layer).set_hidden_in_game(True)
+        self.mesh, self.material = orb_surface(actor, self.memory, material_name)
         self.mini = actor.get_editor_property('Mini')
         self.mini.set_absolute(False, True, True)
         self.mini.set_splat_asset(None)
@@ -176,7 +183,6 @@ class Fragment:
         self.targets = targets
         self.mini_size = ue.Vector(scale, scale, scale)
         self.lights = None
-        self.material.set_scalar_parameter_value('Start', -20.)
         self.started = None
         self.finished = False
         self.return_age = None
@@ -482,6 +488,7 @@ class Study:
             self.fragments.clear()
             self.receiver = None
             self.diary = None
+            self.void = None
             if not world or GAME.get_current_level_name(world) not in LEVELS:
                 return
             cls = ue.load_class(None, ROOT + '/Blueprints/BP_MemoryOrb_Haohao.BP_MemoryOrb_Haohao_C')
@@ -511,11 +518,13 @@ class Study:
             actors = GAME.get_all_actors_of_class(world, cls)
             if GAME.get_current_level_name(world) == 'L_OrbExplore':
                 scatter_memories(actors, pawn)
+                self.void = VoidMemory(world, pawn, self.diary.story, cls)
+                orb_surface(self.void.orb, self.void.memory, 'M_OrbDust')
             targets = campus_targets(world)
             self.fragments = [Fragment(actor, targets) for actor in actors]
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
-            nearby = False
+            nearby = self.void.nearby() if self.void else False
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]
                 if not fragment.update(now, self.receiver):
@@ -523,6 +532,8 @@ class Study:
                 elif fragment.started is not None and fragment.actor.get_editor_property('bInside'):
                     nearby = True
             self.diary.update(now, nearby)
+            if self.void:
+                self.void.update(now)
 
 
 study = Study()
