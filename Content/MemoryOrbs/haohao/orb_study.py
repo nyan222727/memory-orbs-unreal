@@ -165,8 +165,10 @@ class Fragment:
             if not self.memory:
                 raise RuntimeError(f'Missing imported memory for {orb_id}')
             actor.set_editor_property('Memory', self.memory)
+        self.source_memory = self.memory
         material_name = f'MI_Orb_{self.number}' if self.number in ('01', '03', '08', '16') else 'M_OrbDust'
         self.mesh, self.material = orb_surface(actor, self.memory, material_name)
+        self.mesh_collision = self.mesh.get_collision_enabled()
         self.mini = actor.get_editor_property('Mini')
         self.mini.set_absolute(False, True, True)
         self.mini.set_splat_asset(None)
@@ -189,6 +191,28 @@ class Fragment:
         self.left_at = None
         self.trigger = actor.get_editor_property('Trigger')
         self.radius = self.trigger.get_unscaled_sphere_radius()
+        self.selected = None
+
+    def reset(self):
+        self.memory = self.source_memory
+        self.actor.set_editor_property('Memory', self.source_memory)
+        self.actor.set_actor_hidden_in_game(False)
+        self.actor.set_actor_enable_collision(True)
+        self.mesh.set_visibility(True)
+        self.mesh.set_collision_enabled(self.mesh_collision)
+        self.material.set_scalar_parameter_value('Start', -20.)
+        self.material.set_scalar_parameter_value('Picked', 1000000.)
+        self.mini.set_splat_asset(None)
+        if self.lights:
+            self.lights.mesh.set_visibility(False)
+            self.lights.mesh.clear_instances()
+            self.lights.focus = None
+            self.lights.strength = None
+        self.trigger.set_sphere_radius(self.radius, True)
+        self.started = None
+        self.finished = False
+        self.return_age = None
+        self.left_at = None
         self.selected = None
 
     def show_mini(self, age):
@@ -480,12 +504,42 @@ class Study:
     def __init__(self):
         self.world = None
         self.fragments = []
+        self.all_fragments = []
+        self.spawn_location = None
+        self.spawn_rotation = None
+
+    def reboot_campus(self):
+        if not self.world or not self.receiver:
+            return
+        pawn = GAME.get_player_pawn(self.world, 0)
+        pc = GAME.get_player_controller(self.world, 0)
+        for fragment in self.all_fragments:
+            fragment.reset()
+        self.fragments = list(self.all_fragments)
+        if self.diary:
+            self.diary.memory = None
+            self.diary.reading = False
+            self.diary.hint = False
+            if self.diary.page:
+                self.diary.page.set_visibility(False)
+        base = self.receiver.get_editor_property('BaseMemory')
+        if base:
+            old_t = self.receiver.get_editor_property('TransitionSeconds')
+            self.receiver.set_editor_property('TransitionSeconds', 0.05)
+            self.receiver.set_editor_property('IncomingMemory', base)
+            self.receiver.call_method('SelectOrb', ())
+            self.receiver.set_editor_property('TransitionSeconds', old_t)
+        if self.spawn_location is not None:
+            pawn.set_actor_location(self.spawn_location, False, True)
+        if self.spawn_rotation is not None:
+            pc.set_control_rotation(self.spawn_rotation)
 
     def tick(self, delta):
         world = EDITOR.get_game_world()
         if world != self.world:
             self.world = world
             self.fragments.clear()
+            self.all_fragments.clear()
             self.receiver = None
             self.diary = None
             self.void = None
@@ -502,6 +556,8 @@ class Study:
             pp.add_or_update_blendable(ue.load_asset('/Game/MemoryOrbs/Materials/M_PP_NightLights_Ground'), 0.)
             # The template's flying pawn also binds E to ascend.
             pawn = GAME.get_player_pawn(world, 0)
+            self.spawn_location = pawn.get_actor_location()
+            self.spawn_rotation = GAME.get_player_controller(world, 0).get_control_rotation()
             if isinstance(pawn, ue.DefaultPawn):
                 # The story attaches the train ticket to the player's camera.
                 if not pawn.get_component_by_class(ue.CameraComponent):
@@ -518,20 +574,22 @@ class Study:
             actors = GAME.get_all_actors_of_class(world, cls)
             if GAME.get_current_level_name(world) == 'L_OrbExplore':
                 scatter_memories(actors, pawn)
-                self.void = VoidMemory(world, pawn, self.diary.story, cls)
+                self.void = VoidMemory(world, pawn, self.diary.story, cls, on_reboot=self.reboot_campus)
                 orb_surface(self.void.orb, self.void.memory, 'M_OrbDust')
             targets = campus_targets(world)
             self.fragments = [Fragment(actor, targets) for actor in actors]
+            self.all_fragments = list(self.fragments)
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
+            rebooting = self.void.is_rebooting() if self.void else False
             nearby = self.void.nearby() if self.void else False
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]
                 if not fragment.update(now, self.receiver):
                     self.fragments.pop(i)
-                elif fragment.started is not None and fragment.actor.get_editor_property('bInside'):
+                elif not rebooting and fragment.started is not None and fragment.actor.get_editor_property('bInside'):
                     nearby = True
-            self.diary.update(now, nearby)
+            self.diary.update(now, nearby and not rebooting)
             if self.void:
                 self.void.update(now)
 

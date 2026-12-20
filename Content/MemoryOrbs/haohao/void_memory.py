@@ -1,12 +1,22 @@
-"""X01 presentation for the campus editor study. BP_MemoryStory owns E and the exit."""
+"""X01 (rm -rf) presentation for the campus editor study. BP_MemoryStory owns E and the exit."""
+import random
 from pathlib import Path
 import unreal as ue
 
 ROOT = '/Game/MemoryOrbs/haohao'
 GAME = ue.GameplayStatics
 CUT = 2.65
-REVEAL = CUT + 2.
-END_TEXT = REVEAL + 3.
+DELETE_SECONDS = 2.2
+DELETE_END = CUT + DELETE_SECONDS
+REVEAL = DELETE_END + 1.5
+END_TEXT = REVEAL + 3.0
+
+BOOT_SECONDS = 2.55
+LOGIN_TYPE_START = BOOT_SECONDS + 0.35
+LOGIN_TYPE_END = LOGIN_TYPE_START + 0.96
+LOGIN_ENTER = LOGIN_TYPE_END + 0.14
+REBOOT_BLACK = LOGIN_ENTER + 0.16
+REBOOT_DONE = REBOOT_BLACK + 0.30
 
 
 def spawn_x01(world, orb_class):
@@ -27,26 +37,46 @@ def spawn_x01(world, orb_class):
     return orb
 
 
+def boot_line_count(elapsed):
+    """Authentic systemd burst pacing over 32 log lines in BOOT_SECONDS."""
+    if elapsed <= 0.:
+        return 0.
+    if elapsed < 0.45:
+        return 1. + (elapsed / 0.45) * 5.
+    if elapsed < 0.68:
+        # Brief mount pause on /campus/chuming-hall (3DGS).
+        return 6.
+    if elapsed < 1.75:
+        return 6. + ((elapsed - 0.68) / 1.07) * 18.
+    t = min(1., (elapsed - 1.75) / max(0.01, BOOT_SECONDS - 1.75))
+    return 24. + t * 8.
+
+
 class VoidMemory:
-    def __init__(self, world, pawn, story, orb_class):
+    def __init__(self, world, pawn, story, orb_class, on_reboot=None):
         self.story = story
         self.pawn = pawn
         self.orb_class = orb_class
+        self.on_reboot = on_reboot
         self.door = story.get_editor_property('Door')
         self.orb = spawn_x01(world, orb_class)
         self.memory = self.orb.get_editor_property('Memory')
         self.started = None
+        self.delete_started = False
+        self.void_entered = False
+        self.door_shown = False
         self.muted = False
-        self.monochrome = False
         self.depth_writers = []
-        self.masks = []
+        self.delete_queue = []
+        self.deleted_orbs = []
+        self.reboot_started = None
+        self.reboot_reset_done = False
+
         self.keys = ue.load_asset(ROOT + '/Sounds/S_X01_Keys')
         self.enter = ue.load_asset(ROOT + '/Sounds/S_X01_Enter')
         self.mix = ue.new_object(ue.SoundMix, outer=pawn)
-        self.after_mix = ue.new_object(ue.SoundMix, outer=pawn)
         # UDS weather has its own sound class outside the engine Master tree.
         effects = []
-        subdued = []
         for path in ('/Engine/EngineSounds/Master', '/Game/UltraDynamicSky/Sound/UDS_Weather'):
             sound_class = ue.load_asset(path)
             if sound_class:
@@ -55,49 +85,66 @@ class VoidMemory:
                 adjust.set_editor_property('apply_to_children', True)
                 adjust.set_editor_property('volume_adjuster', 0.)
                 effects.append(adjust)
-                tone = ue.SoundClassAdjuster()
-                tone.set_editor_property('sound_class_object', sound_class)
-                tone.set_editor_property('apply_to_children', True)
-                tone.set_editor_property('low_pass_filter_frequency', 4800.)
-                tone.set_editor_property('pitch_adjuster', .96)
-                subdued.append(tone)
         self.mix.set_editor_property('sound_class_effects', effects)
         self.mix.set_editor_property('duration', -1.)
         self.mix.set_editor_property('fade_in_time', 0.)
-        self.mix.set_editor_property('fade_out_time', .12)
-        self.after_mix.set_editor_property('sound_class_effects', subdued)
-        self.after_mix.set_editor_property('duration', -1.)
-        self.after_mix.set_editor_property('fade_in_time', .12)
-        self.after_mix.set_editor_property('fade_out_time', .2)
+        self.mix.set_editor_property('fade_out_time', .18)
 
         self.pp = pawn.call_method('AddComponentByClass', (
             ue.PostProcessComponent.static_class(), False, ue.Transform(), False))
         self.pp.unbound = True
         self.pp.priority = 100.
         self.pp.blend_weight = 0.
+
+        sources = Path(__file__).parent / 'Sources'
         self.material = ue.MaterialLibrary.create_dynamic_material_instance(
             pawn, ue.load_asset(ROOT + '/Materials/M_Landmine_Void'))
-        texture = ue.RenderingLibrary.import_file_as_texture2d(
-            pawn, str(Path(__file__).parent / 'Sources/X01.png'))
-        self.material.set_texture_parameter_value('Words', texture)
+        self.material.set_texture_parameter_value(
+            'Words', ue.RenderingLibrary.import_file_as_texture2d(pawn, str(sources / 'X01.png')))
         self.pp.add_or_update_blendable(self.material, 1.)
-        self.after = ue.load_asset(ROOT + '/Materials/M_X01_After')
 
-    def clear_masks(self):
-        for mask in self.masks:
-            if ue.SystemLibrary.is_valid(mask):
-                mask.set_render_custom_depth(False)
-                mask.set_visibility(False)
-        self.masks.clear()
+        self.after = ue.MaterialLibrary.create_dynamic_material_instance(
+            pawn, ue.load_asset(ROOT + '/Materials/M_X01_After'))
+        self.after.set_texture_parameter_value(
+            'BootLog', ue.RenderingLibrary.import_file_as_texture2d(pawn, str(sources / 'X01_BootLog.png')))
+        self.after.set_texture_parameter_value(
+            'LoginUI', ue.RenderingLibrary.import_file_as_texture2d(pawn, str(sources / 'X01_LyLogin.png')))
+        self.pp.add_or_update_blendable(self.after, 0.)
 
     def nearby(self):
+        if self.reboot_started is not None:
+            return False
         return self.orb and ue.SystemLibrary.is_valid(self.orb) and self.orb.get_editor_property('bInside')
 
-    def cut(self):
-        self.clear_masks()
+    def is_rebooting(self):
+        return self.reboot_started is not None
+
+    def start_delete(self):
         GAME.play_sound2d(self.pawn, self.enter)
-        # The study's orb shells also write to custom depth. Isolate the door
-        # without hiding the environment, changing collisions or editing the map.
+        self.delete_queue.clear()
+        self.deleted_orbs.clear()
+        orbs = [
+            actor for actor in GAME.get_all_actors_of_class(self.pawn, self.orb_class)
+            if not actor.get_editor_property('hidden')
+        ]
+        rng = random.Random(42)
+        others = [a for a in orbs if a != self.orb]
+        rng.shuffle(others)
+        # Vanish surrounding orbs one-by-one, then X01 itself near the end.
+        ordered = others + ([self.orb] if self.orb in orbs else [])
+        n = max(1, len(ordered))
+        for i, actor in enumerate(ordered):
+            threshold = 0.04 + 0.88 * (i / max(1, n - 1)) if n > 1 else 0.5
+            self.delete_queue.append((threshold, actor))
+
+    def enter_void(self):
+        for _, actor in self.delete_queue:
+            if ue.SystemLibrary.is_valid(actor):
+                actor.set_actor_hidden_in_game(True)
+                self.deleted_orbs.append(actor)
+        self.delete_queue.clear()
+
+        # Isolate the exit door in Custom Depth during the blackout.
         for actor in GAME.get_all_actors_of_class(self.pawn, ue.Actor):
             for mesh in actor.get_components_by_class(ue.PrimitiveComponent):
                 if mesh != self.door and mesh.get_editor_property('render_custom_depth'):
@@ -106,76 +153,125 @@ class VoidMemory:
         for param, v in [('DoorOrigin', self.door.get_world_location()),
                          ('DoorAxis', self.door.get_forward_vector())]:
             self.material.set_vector_parameter_value(param, ue.LinearColor(v.x, v.y, v.z, 1.))
+        self.material.set_scalar_parameter_value('DeleteProgress', 1.)
         self.material.set_scalar_parameter_value('Blackout', 1.)
-        # Face the exit once while the screen is black. Leave look and movement free.
+        if not self.muted:
+            GAME.push_sound_mix_modifier(self.pawn, self.mix)
+            self.muted = True
+        # Face the terminal door once while the screen is black. Leave look and movement free.
         cam = GAME.get_player_camera_manager(self.pawn, 0)
         target = self.door.get_world_location() + ue.Vector(0, 0, 110)
         look = ue.MathLibrary.find_look_at_rotation(cam.get_camera_location(), target)
         GAME.get_player_controller(self.pawn, 0).set_control_rotation(look)
 
-    def leave_void(self):
-        self.pp.add_or_update_blendable(self.material, 0.)
-        self.pp.add_or_update_blendable(self.after, 1.)
-        self.monochrome = True
-        GAME.push_sound_mix_modifier(self.pawn, self.after_mix)
-        if self.muted:
-            GAME.pop_sound_mix_modifier(self.pawn, self.mix)
-            self.muted = False
+    def leave_void(self, now):
         for mesh in self.depth_writers:
             if ue.SystemLibrary.is_valid(mesh):
                 mesh.set_render_custom_depth(True)
         self.depth_writers.clear()
-        self.clear_masks()
-        rule = ue.AttachmentRule.SNAP_TO_TARGET
-        for actor in GAME.get_all_actors_of_class(self.pawn, self.orb_class):
-            if actor.get_editor_property('hidden'):
-                continue
-            mesh = actor.get_editor_property('OrbMesh')
-            if not mesh or not mesh.is_visible():
-                continue
-            mask = actor.call_method('AddComponentByClass', (
-                ue.StaticMeshComponent.static_class(), True, ue.Transform(), False))
-            mask.set_static_mesh(mesh.static_mesh)
-            mask.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
-            mask.set_cast_shadow(False)
-            mask.set_render_in_main_pass(False)
-            mask.set_render_in_depth_pass(False)
-            mask.set_render_custom_depth(True)
-            mask.set_cull_distance(1450.)
-            mask.attach_to_component(mesh, ue.Name(), rule, rule, rule, False)
-            self.masks.append(mask)
         self.started = None
+        self.delete_started = False
+        self.void_entered = False
+        self.door_shown = False
+
+        # Begin GRUB/systemd boot log -> Ly (i3) login -> true campus reboot.
+        self.reboot_started = now
+        self.reboot_reset_done = False
+        self.pp.add_or_update_blendable(self.material, 0.)
+        self.pp.add_or_update_blendable(self.after, 1.)
+        self.pp.blend_weight = 1.
+        self.after.set_scalar_parameter_value('Mode', 1.)
+        self.after.set_scalar_parameter_value('Progress', 1.)
+        self.after.set_scalar_parameter_value('Cursor', 1.)
+        pc = GAME.get_player_controller(self.pawn, 0)
+        pc.set_ignore_move_input(True)
+        pc.set_ignore_look_input(True)
+
+    def update_reboot(self, now):
+        elapsed = now - self.reboot_started
+        if elapsed < BOOT_SECONDS:
+            self.after.set_scalar_parameter_value('Mode', 1.)
+            self.after.set_scalar_parameter_value('Progress', boot_line_count(elapsed))
+            return
+        if elapsed < REBOOT_BLACK:
+            self.after.set_scalar_parameter_value('Mode', 2.)
+            if elapsed < LOGIN_TYPE_START:
+                typed = 0.
+                cursor = 1. if int(elapsed * 2.5) % 2 == 0 else 0.
+            elif elapsed < LOGIN_TYPE_END:
+                t = (elapsed - LOGIN_TYPE_START) / max(0.01, LOGIN_TYPE_END - LOGIN_TYPE_START)
+                typed = min(8., 1. + int(t * 8.))
+                cursor = 1.
+            else:
+                typed = 8.
+                cursor = 1. if int(elapsed * 3.0) % 2 == 0 else 0.
+            self.after.set_scalar_parameter_value('Progress', typed)
+            self.after.set_scalar_parameter_value('Cursor', cursor)
+            return
+        if not self.reboot_reset_done:
+            self.reboot_reset_done = True
+            for actor in self.deleted_orbs:
+                if ue.SystemLibrary.is_valid(actor):
+                    actor.set_actor_hidden_in_game(False)
+            self.deleted_orbs.clear()
+            if self.on_reboot:
+                self.on_reboot()
+            if self.muted:
+                GAME.pop_sound_mix_modifier(self.pawn, self.mix)
+                self.muted = False
+        if elapsed < REBOOT_DONE:
+            self.after.set_scalar_parameter_value('Mode', 3.)
+            return
+        self.after.set_scalar_parameter_value('Mode', 0.)
+        self.pp.add_or_update_blendable(self.after, 0.)
+        self.pp.blend_weight = 0.
+        pc = GAME.get_player_controller(self.pawn, 0)
+        pc.set_ignore_move_input(False)
+        pc.set_ignore_look_input(False)
+        self.reboot_started = None
 
     def update(self, now):
+        if self.reboot_started is not None:
+            self.update_reboot(now)
+            return
         state = self.story.get_editor_property('State')
         active = state == 1 and self.story.get_editor_property('Memory') == self.memory
-        # Proximity previews change the receiver, but only a selection leaves exploration.
-        if self.monochrome and state != 0:
-            GAME.pop_sound_mix_modifier(self.pawn, self.after_mix)
-            self.clear_masks()
-            self.monochrome = False
-            self.pp.add_or_update_blendable(self.after, 0.)
-            self.pp.blend_weight = 0.
         if not active:
             if self.started is not None:
-                self.leave_void()
+                self.leave_void(now)
             return
         if self.started is None:
             self.started = now
-            self.previous = -1.
+            self.delete_started = False
+            self.void_entered = False
+            self.door_shown = False
             self.material.set_scalar_parameter_value('Blackout', 0.)
+            self.material.set_scalar_parameter_value('DeleteProgress', 0.)
+            self.material.set_scalar_parameter_value('Cursor', 1.)
+            self.pp.add_or_update_blendable(self.after, 0.)
             self.pp.add_or_update_blendable(self.material, 1.)
             self.door.set_visibility(False)
             self.pp.blend_weight = 1.
             GAME.play_sound2d(self.pawn, self.keys)
         age = now - self.started
-        if self.previous < CUT <= age:
-            self.cut()
-        if not self.muted and age >= CUT + .16:
-            GAME.push_sound_mix_modifier(self.pawn, self.mix)
-            self.muted = True
-        if self.previous < REVEAL <= age:
+        if not self.delete_started and age >= CUT:
+            self.delete_started = True
+            self.start_delete()
+        if CUT <= age < DELETE_END:
+            t = (age - CUT) / DELETE_SECONDS
+            self.material.set_scalar_parameter_value('DeleteProgress', min(1., t ** 1.65))
+            while self.delete_queue and self.delete_queue[0][0] <= t:
+                _, actor = self.delete_queue.pop(0)
+                if ue.SystemLibrary.is_valid(actor):
+                    actor.set_actor_hidden_in_game(True)
+                    self.deleted_orbs.append(actor)
+        if not self.void_entered and age >= DELETE_END:
+            self.void_entered = True
+            self.enter_void()
+        if not self.door_shown and age >= REVEAL:
+            self.door_shown = True
             self.door.set_visibility(True)
+        if age >= REVEAL:
+            self.material.set_scalar_parameter_value('Cursor', 1. if int(age * 2.2) % 2 == 0 else 0.)
         line = 1. if .55 <= age < CUT else 2. if REVEAL <= age < END_TEXT else 0.
         self.material.set_scalar_parameter_value('Line', line)
-        self.previous = age
