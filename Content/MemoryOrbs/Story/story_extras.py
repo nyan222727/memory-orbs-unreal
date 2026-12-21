@@ -429,6 +429,7 @@ class Extras:
     # --- orb_study integration ---------------------------------------------------
     def wrap_fragment(self):
         Fragment = self.g['Fragment']
+        G0 = self.g
         # Always wrap orb_study's own update, also when this script is loaded again.
         original = getattr(Fragment, '_story_original', None) or Fragment.update
         Fragment._story_original = original
@@ -490,6 +491,19 @@ class Extras:
                 return sub_original(void, mat, line, progress, 0.)
 
             VoidMemory._set_subtitle = set_subtitle
+
+        # The letter's "E to close" prompt: orb_study draws a small key of its own; record the
+        # wish and show our E key (KeyHint) instead, the same as near an orb.
+        Diary = G0.get('Diary')
+        if Diary:
+            close_original = getattr(Diary, '_story_close_original', None) or Diary.show_close_hint
+            Diary._story_close_original = close_original
+
+            def show_close_hint(diary, visible):
+                diary._story_close = bool(visible)
+                return close_original(diary, False)
+
+            Diary.show_close_hint = show_close_hint
 
         # Previews: sound and colour temperature together for every orb (orb_study plays one
         # fixed field per orb). The 12 letters without a sound get one (build_x01_assets.py).
@@ -860,7 +874,8 @@ class Extras:
         state = self.story.get_editor_property('State')
         # At -.4 the prompt sits where subtitles go, so it waits while any line is spoken.
         e_ok = 'near_orb' in self.said and not self.subtitles.busy
-        self.key_hint.tick(dt, self.e_nearby and state in (0, GATE_STATE) and e_ok and not reading)
+        close = reading and getattr(self.study.diary, '_story_close', False)
+        self.key_hint.tick(dt, close or (self.e_nearby and state in (0, GATE_STATE) and e_ok and not reading))
         self.watch_selection()
         self.x01.tick(dt)  # after all overlays: while X01 runs it moves them onto M_StoryScreen
         if not landmine:
