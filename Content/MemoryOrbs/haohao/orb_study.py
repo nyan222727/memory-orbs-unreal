@@ -380,6 +380,8 @@ class Fragment:
             # Finish gathering even at the edge of the trigger. Reverse from
             # the current pose if the player walks away before it completes.
             elapsed = self.return_age if self.finished else age
+            if elapsed is None:
+                elapsed = 0.
             focus = smooth(elapsed / GATHER_SECONDS)
             if self.finished:
                 focus *= 1. - smooth((age - elapsed) / RETURN_SECONDS)
@@ -459,6 +461,7 @@ class Fragment:
             self.stop_tell_audio(0.)
             if self.started is not None and not self.finished:
                 self.finished = True
+                self.return_age = now - self.started
                 self.trigger.set_sphere_radius(self.radius, True)
                 if self.preview_copy:
                     pawn = GAME.get_player_pawn(self.actor, 0)
@@ -854,18 +857,18 @@ class Study:
             self.all_fragments = list(self.fragments)
         if world and self.receiver:
             now = GAME.get_time_seconds(world)
-            rebooting = self.void.is_overlay_active() if self.void else False
+            if self.void:
+                self.void.update(now)
+            in_void = self.void is not None and self.void.phase != 'idle'
             nearby = self.void.nearby() if self.void else False
             story = self.diary.story if self.diary else None
             for i in reversed(range(len(self.fragments))):
                 fragment = self.fragments[i]
                 if not fragment.update(now, self.receiver, story):
                     self.fragments.pop(i)
-                elif not rebooting and fragment.started is not None and fragment.actor.get_editor_property('bInside'):
+                elif not in_void and fragment.started is not None and fragment.actor.get_editor_property('bInside'):
                     nearby = True
-            self.diary.update(now, nearby and not rebooting)
-            if self.void:
-                self.void.update(now)
+            self.diary.update(now, nearby and not in_void)
 
 
 study = Study()
