@@ -2,6 +2,7 @@
 [Dd]erivedDataCache/
 [Ii]ntermediate/
 [Ss]aved/
+__pycache__/
 
 # Project build outputs; keep precompiled third-party plugin binaries.
 /[Bb]inaries/
